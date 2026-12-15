@@ -1,0 +1,3 @@
+# 이 파일을 backend.hcl 로 복사하고 bootstrap 에서 만든 버킷 이름을 적어요.
+# backend.hcl 은 .gitignore 에 들어 있어 저장소에 올라가지 않아요.
+bucket = "여기에-상태-버킷-이름"

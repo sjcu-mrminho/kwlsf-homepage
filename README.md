@@ -24,6 +24,29 @@ python3 -m http.server 8000
 
 글꼴(Hahmlet, Gowun Dodum, IBM Plex Sans KR)은 Google Fonts에서 불러오므로 인터넷이 연결되어 있어야 제대로 보여요.
 
+## 컨테이너로 실행하기
+
+이 사이트는 nginx 컨테이너로 실행할 수 있어요. AWS 서울 리전의 ECS Fargate에 올릴 예정이에요.
+
+```
+docker build -t kwlsf-homepage .
+docker run --rm -p 8080:8080 kwlsf-homepage
+```
+
+http://localhost:8080 을 열어요. 상태 확인 주소는 http://localhost:8080/healthz 예요.
+
+- `Dockerfile`: nginx(비root 사용자, 8080 포트)에 `index.html`과 `assets/`를 넣어요. amd64와 arm64 모두 빌드돼요.
+- `deploy/nginx/default.conf`: 캐시, 압축, 보안 헤더, `/healthz` 설정
+- `.dockerignore`: 이미지에 넣지 않을 파일
+
+## AWS 배포 (준비 중)
+
+- `docs/deploy-aws-fargate.md`: 구성, 배포 순서, 월 예상 비용
+- `infra/`: Terraform 코드 (상태 버킷 `bootstrap`, 본 환경 `envs/prod`, 모듈 `modules/`)
+- `.github/workflows/deploy.yml`: 이미지를 ECR에 올리고 ECS 서비스를 바꾸는 배포 작업 (지금은 손으로만 실행)
+
+아직 AWS에는 아무것도 만들지 않았어요.
+
 ## 디자인
 
 - 바다 지도의 수심선과 부표를 바탕으로 한 단정한 기관형 디자인이에요.
