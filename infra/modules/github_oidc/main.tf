@@ -1,6 +1,6 @@
 # GitHub Actions가 비밀 키 없이 AWS에 배포할 수 있게 하는 OIDC 설정.
 # 지정한 저장소의 main 브랜치에서 돈 작업만 이 역할을 쓸 수 있어요.
-# 권한: ECR에 이미지 올리기, 이 서비스의 작업 정의 등록과 서비스 갱신.
+# 권한: 이 저장소들의 ECR에 이미지 올리기, 작업 정의 등록, 이 서비스들만 갱신.
 
 variable "name" { type = string }
 variable "github_repository" {
@@ -16,13 +16,11 @@ variable "create_oidc_provider" {
   type        = bool
   default     = true
 }
-variable "ecr_repository_arn" { type = string }
-variable "ecs_cluster_arn" { type = string }
-variable "ecs_service_name" { type = string }
+variable "ecr_repository_arns" { type = list(string) }
+variable "ecs_service_arns" { type = list(string) }
 variable "pass_role_arns" { type = list(string) }
 
 data "aws_caller_identity" "this" {}
-data "aws_region" "this" {}
 
 resource "aws_iam_openid_connect_provider" "github" {
   count          = var.create_oidc_provider ? 1 : 0
@@ -32,7 +30,6 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 locals {
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:aws:iam::${data.aws_caller_identity.this.account_id}:oidc-provider/token.actions.githubusercontent.com"
-  service_arn       = "arn:aws:ecs:${data.aws_region.this.region}:${data.aws_caller_identity.this.account_id}:service/${element(split("/", var.ecs_cluster_arn), 1)}/${var.ecs_service_name}"
 }
 
 data "aws_iam_policy_document" "assume" {
@@ -77,7 +74,7 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [var.ecr_repository_arn]
+    resources = var.ecr_repository_arns
   }
   statement {
     sid       = "TaskDefinition"
@@ -87,7 +84,7 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "Service"
     actions   = ["ecs:DescribeServices", "ecs:UpdateService"]
-    resources = [local.service_arn]
+    resources = var.ecs_service_arns
   }
   statement {
     sid       = "PassTaskRoles"

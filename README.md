@@ -41,9 +41,12 @@ http://localhost:8080 을 열어요. 상태 확인 주소는 http://localhost:80
 
 ## AWS 배포 (준비 중)
 
-- `docs/deploy-aws-fargate.md`: 구성, 배포 순서, 월 예상 비용
-- `infra/`: Terraform 코드 (상태 버킷 `bootstrap`, 본 환경 `envs/prod`, 모듈 `modules/`)
-- `.github/workflows/deploy.yml`: 이미지를 ECR에 올리고 ECS 서비스를 바꾸는 배포 작업 (지금은 손으로만 실행)
+백오피스까지 붙은 실제 운영 구성을 기준으로 잡았어요 (서울 리전, 월 약 $180).
+
+- `docs/deploy-aws-fargate.md`: 구성, 보안, 배포 순서, 월 예상 비용
+- `infra/`: Terraform 코드 (상태 버킷 `bootstrap`, 운영 환경 `envs/prod`, 모듈 `modules/`)
+- `app/README.md`: 백오피스 컨테이너가 지켜야 할 약속 (포트, 상태 확인, 환경 변수)
+- `.github/workflows/deploy.yml`: web, app 이미지를 ECR에 올리고 ECS 서비스를 바꾸는 배포 작업 (지금은 손으로만 실행)
 
 아직 AWS에는 아무것도 만들지 않았어요.
 

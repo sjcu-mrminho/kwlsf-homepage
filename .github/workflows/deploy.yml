@@ -1,4 +1,6 @@
 # 컨테이너 이미지를 만들어 ECR에 올리고 ECS Fargate 서비스를 새 이미지로 바꿔요.
+#   web : 저장소 최상위 Dockerfile (공개 홈페이지, nginx)
+#   app : app/Dockerfile (백오피스와 API). 폴더에 Dockerfile이 생기기 전에는 건너뛰어요.
 # AWS 리소스(infra/)가 만들어지기 전에는 돌리지 않아요. 지금은 손으로 눌러야만 돌아요.
 # AWS 준비가 끝나면 아래 on: 에 push(main) 를 더해 자동 배포로 바꿀 수 있어요.
 #
@@ -9,6 +11,12 @@ name: deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      service:
+        description: 배포할 서비스
+        type: choice
+        options: [all, web, app]
+        default: all
 
 permissions:
   id-token: write
@@ -20,56 +28,89 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-2
-  ECR_REPOSITORY: kwlsf-web
   ECS_CLUSTER: kwlsf
-  ECS_SERVICE: web
-  TASK_FAMILY: kwlsf-web
-  CONTAINER_NAME: web
 
 jobs:
   deploy:
     # Fargate 작업이 ARM64(Graviton)라서 ARM 실행기에서 바로 빌드해요.
     runs-on: ubuntu-24.04-arm
     if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - service: web
+            context: .
+            dockerfile: Dockerfile
+          - service: app
+            context: app
+            dockerfile: app/Dockerfile
+    env:
+      SERVICE: ${{ matrix.service }}
+      ECR_REPOSITORY: kwlsf-${{ matrix.service }}
+      TASK_FAMILY: kwlsf-${{ matrix.service }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: 이번에 배포할지 확인
+        id: check
+        env:
+          WANTED: ${{ inputs.service }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          if [ "$WANTED" != "all" ] && [ "$WANTED" != "$SERVICE" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "$SERVICE 는 이번 배포 대상이 아니에요."
+          elif [ ! -f "$DOCKERFILE" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "$DOCKERFILE 이 아직 없어서 건너뛰어요."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: AWS 자격 증명 (OIDC)
+        if: steps.check.outputs.run == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: ECR 로그인
+        if: steps.check.outputs.run == 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: 이미지 빌드와 올리기
+        if: steps.check.outputs.run == 'true'
         id: image
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          CONTEXT: ${{ matrix.context }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
         run: |
-          docker build -t "$IMAGE" .
+          docker build -t "$IMAGE" -f "$DOCKERFILE" "$CONTEXT"
           docker push "$IMAGE"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: 현재 작업 정의 가져오기
+        if: steps.check.outputs.run == 'true'
         run: |
           aws ecs describe-task-definition --task-definition "$TASK_FAMILY" \
             --query taskDefinition > task-definition.json
 
       - name: 작업 정의에 새 이미지 넣기
+        if: steps.check.outputs.run == 'true'
         id: taskdef
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
           task-definition: task-definition.json
-          container-name: ${{ env.CONTAINER_NAME }}
+          container-name: ${{ matrix.service }}
           image: ${{ steps.image.outputs.image }}
 
       - name: 서비스 배포
+        if: steps.check.outputs.run == 'true'
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ steps.taskdef.outputs.task-definition }}
           cluster: ${{ env.ECS_CLUSTER }}
-          service: ${{ env.ECS_SERVICE }}
+          service: ${{ matrix.service }}
           wait-for-service-stability: true
