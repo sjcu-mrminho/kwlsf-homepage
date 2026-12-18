@@ -119,6 +119,13 @@ class Session(models.Model):
         return out
 
 
+def completion_date(session):
+    """수료일: 교육이 끝났으면 종료일, 아직 진행 중이면 오늘."""
+    today = timezone.localdate()
+    end = session.ends_on
+    return end if end and end < today else today
+
+
 def new_number():
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 글자(0, O, 1, I) 뺌
     return "K" + "".join(secrets.choice(alphabet) for _ in range(7))
@@ -188,7 +195,8 @@ class Application(models.Model):
         verbose_name_plural = "수강신청"
         ordering = ["-created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["session", "phone"], condition=~Q(status="cancelled"), name="one_active_application_per_phone"),
+            models.UniqueConstraint(fields=["session", "phone"], condition=~Q(status="cancelled"), name="one_active_application_per_phone",
+                                    violation_error_message="이 반에 같은 휴대전화 번호로 받은 신청이 이미 있어요."),
         ]
 
     def __str__(self):

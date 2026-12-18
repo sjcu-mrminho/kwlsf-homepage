@@ -12,7 +12,7 @@ from accounts.roles import INSTRUCTOR
 
 from datetime import timedelta
 
-from .models import Application, Course, Session, SessionDay, Venue
+from .models import Application, Course, Session, SessionDay, Venue, completion_date
 
 
 def badge(cls, text):
@@ -34,6 +34,12 @@ class CourseAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(_n=Count("sessions"))
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not obj.is_active and obj.sessions.exists():
+            messages.warning(request, f"'{obj}' 과정을 숨겨서 이 과정의 일정이 홈페이지 교육일정과 수강신청에서 빠져요. "
+                                      "과정 안내 화면에는 '지금 운영하지 않아요'로 나와요.")
 
     @admin.display(description="교육시간", ordering="hours")
     def hours_text(self, obj):
@@ -74,6 +80,27 @@ class PhaseFilter(admin.SimpleListFilter):
         if self.value() == "done":
             return qs.filter(ends_on__lt=today)
         return qs
+
+
+def teacher_users():
+    from django.contrib.auth.models import User
+    return User.objects.filter(Q(profile__role=INSTRUCTOR) | Q(is_staff=True)).select_related("profile").order_by("profile__name", "username")
+
+
+def person_label(u):
+    name = getattr(getattr(u, "profile", None), "name", "")
+    return f"{name} ({u.username})" if name else u.username
+
+
+class TeacherFilter(admin.SimpleListFilter):
+    title = "강사"
+    parameter_name = "teacher"
+
+    def lookups(self, request, model_admin):
+        return [(str(u.pk), person_label(u)) for u in teacher_users()]
+
+    def queryset(self, request, qs):
+        return qs.filter(instructors__pk=self.value()) if self.value() else qs
 
 
 class DayFormSet(forms.BaseInlineFormSet):
@@ -148,6 +175,9 @@ class SessionForm(forms.ModelForm):
         if a0 and a1 and a1 <= a0:
             self.add_error("apply_end", "신청 마감이 신청 시작보다 빨라요.")
         has_days = bool(self.instance.pk and self.instance.days.exists())
+        if (data.get("fill_days") or data.get("copy_from")) and has_days:
+            self.add_error("fill_days" if data.get("fill_days") else "copy_from",
+                           "날짜별 일정이 이미 있어서 넣지 않아요. 아래 표에서 직접 고치거나, 날짜를 모두 지운 뒤 다시 해 주세요.")
         if data.get("fill_days") and data.get("copy_from"):
             self.add_error("copy_from", "다섯 날 채우기와 이전 반 복사 중 하나만 골라 주세요.")
         elif data.get("copy_from"):
@@ -177,7 +207,11 @@ class SessionForm(forms.ModelForm):
                 ["이대로 괜찮으면 바로 아래 '이대로 저장할게요'에 체크하고 다시 저장해 주세요."])
         return data
 
+    WATCHED = ("course", "is_published", "starts_on", "ends_on", "apply_start", "apply_end", "capacity")
+
     def save_warnings(self, data):
+        if self.instance.pk and not set(self.changed_data) & set(self.WATCHED):
+            return []  # 메모나 강사만 고칠 때는 다시 묻지 않아요 (진행 중인 반이 '마감'인 건 당연해서)
         today, now = timezone.localdate(), timezone.now()
         fmt = lambda d: timezone.localtime(d).strftime("%Y-%m-%d %H:%M") if hasattr(d, "hour") else d.isoformat()
         hidden = []
@@ -211,7 +245,7 @@ class SessionAdmin(admin.ModelAdmin):
     form = SessionForm
     list_display = ("course", "title", "period", "venue", "teachers", "fill", "state", "on_site")
     list_display_links = ("course", "title")
-    list_filter = (PhaseFilter, "course", "is_published", "venue", "instructors")
+    list_filter = (PhaseFilter, "course", "is_published", "venue", TeacherFilter)
     search_fields = ("title", "course__name", "instructors__profile__name")
     list_select_related = ("course", "venue")
     autocomplete_fields = ("venue",)
@@ -233,8 +267,10 @@ class SessionAdmin(admin.ModelAdmin):
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if db_field.name == "instructors":
-            from django.contrib.auth.models import User
-            kwargs["queryset"] = User.objects.filter(Q(profile__role=INSTRUCTOR) | Q(is_staff=True)).order_by("profile__name", "username")
+            kwargs["queryset"] = teacher_users()
+            field = super().formfield_for_manytomany(db_field, request, **kwargs)
+            field.label_from_instance = person_label
+            return field
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     @admin.display(description="기간", ordering="starts_on")
@@ -294,7 +330,7 @@ class SessionAdmin(admin.ModelAdmin):
                            topic=theory.get(i, ""))
                 for i, g in enumerate(gaps)])
             messages.info(request, "날짜별 일정 다섯 날을 채웠어요. 첫 토요일과 마지막 일요일(심폐소생술)은 이론, "
-                                   "나머지는 수영장 실습이에요. 이번 반이 다르면 아래 표에서 구분을 바꿔 주세요.")
+                                   "나머지는 수영장 실습이에요. 이번 반이 다르면 이 반을 다시 열어 '날짜별 일정' 표에서 구분을 바꿔 주세요.")
         src = form.cleaned_data.get("copy_from")
         if src and not s.days.exists() and s.starts_on:
             src_days = list(src.days.order_by("date", "start_time"))
@@ -361,10 +397,23 @@ def mark_paid(modeladmin, request, queryset):
     messages.success(request, f"{n}건을 입금 확인으로 바꿨어요.")
 
 
-@admin.action(description="수료로 바꾸기 (수료일은 오늘)")
+@admin.action(description="수료로 바꾸기 (확정된 신청, 교육 시작 뒤)")
 def mark_completed(modeladmin, request, queryset):
-    n = queryset.exclude(status=Application.CANCELLED).update(status=Application.COMPLETED, completed_on=timezone.localdate())
-    messages.success(request, f"{n}건을 수료로 바꿨어요.")
+    today = timezone.localdate()
+    n = skipped = 0
+    for a in queryset.select_related("session"):
+        if a.status == Application.COMPLETED:
+            continue
+        if a.status != Application.CONFIRMED or not a.session.starts_on or a.session.starts_on > today:
+            skipped += 1
+            continue
+        a.status, a.completed_on = Application.COMPLETED, completion_date(a.session)
+        a.save(update_fields=["status", "completed_on"])
+        n += 1
+    if n:
+        messages.success(request, f"{n}건을 수료로 바꿨어요. 수료일은 교육 종료일(아직 안 끝났으면 오늘)로 넣었어요.")
+    if skipped:
+        messages.warning(request, f"{skipped}건은 바꾸지 않았어요. 확정된 신청이면서 교육이 시작된 반만 수료로 바꿀 수 있어요.")
 
 
 @admin.action(description="취소로 바꾸기")
@@ -410,6 +459,27 @@ class ApplicationAdmin(admin.ModelAdmin):
     @admin.display(description="과정", ordering="session__course__order")
     def course_name(self, obj):
         return obj.session.course.name
+
+    def get_fieldsets(self, request, obj=None):
+        if obj is None:  # 새로 넣을 때는 신청번호와 기록이 저장할 때 정해져요
+            return (
+                ("처리 상태", {"fields": ("status", "payment_status", "fee", "admin_note")}),
+                ("신청한 반", {"fields": ("session", "funding")}),
+                ("신청자", {"fields": ("name", "birth", "phone", "email"),
+                         "description": "전화나 서류로 받은 신청을 넣을 때 써요. 개인정보 동의는 저장하는 때로 기록돼요."}),
+            )
+        return super().get_fieldsets(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        now = timezone.now()
+        if not obj.agreed_privacy_at:
+            obj.agreed_privacy_at = now
+        if "status" in form.changed_data:
+            if obj.status == Application.CANCELLED and not obj.cancelled_at:
+                obj.cancelled_at = now
+            if obj.status == Application.COMPLETED and not obj.completed_on:
+                obj.completed_on = completion_date(obj.session)
+        super().save_model(request, obj, form, change)
 
     @admin.display(description="반", ordering="session__title")
     def session_title(self, obj):

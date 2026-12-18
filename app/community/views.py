@@ -52,7 +52,7 @@ def home(request):
     notices = Notice.objects.filter(is_published=True)[:4]
     boards = {}
     for key, _ in Post.BOARD_CHOICES:
-        qs = Post.objects.filter(board=key, is_hidden=False).annotate(n_answers=Count("answers"))[:5]
+        qs = Post.objects.filter(board=key, is_hidden=False).select_related("author").annotate(n_answers=Count("answers"))[:5]
         boards[key] = [post_row(p) for p in qs]
     return ok({"notices": [notice_row(n) for n in notices], "boards": boards})
 
@@ -62,7 +62,7 @@ def notices(request):
     qs = Notice.objects.filter(is_published=True)
     q = request.GET.get("q", "").strip()
     if q:
-        qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q))
+        qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q) | Q(region__icontains=q) | Q(kind__icontains=q))
     items, meta = paginate(qs, request)
     return ok({"notices": [notice_row(n) for n in items], **meta})
 
@@ -81,10 +81,10 @@ def posts(request):
     board = request.GET.get("board")
     if board not in dict(Post.BOARD_CHOICES):
         raise ApiError("게시판을 찾지 못했어요.", status=404)
-    qs = Post.objects.filter(board=board, is_hidden=False).annotate(n_answers=Count("answers"))
+    qs = Post.objects.filter(board=board, is_hidden=False).select_related("author").annotate(n_answers=Count("answers"))
     q = request.GET.get("q", "").strip()
     if q:
-        qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q))
+        qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q) | Q(region__icontains=q) | Q(kind__icontains=q))
     items, meta = paginate(qs, request)
     me = request.user
     return ok({

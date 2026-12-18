@@ -36,7 +36,9 @@ CAN = {STUDENT: _STUDENT, INSTRUCTOR: _INSTRUCTOR, MANAGER: _MANAGER}
 
 # 관리자 화면에서 관리자 역할이 받는 권한 (앱 단위). 앱을 띄울 때마다 '관리자' 그룹에 맞춰 넣어요.
 MANAGER_GROUP = "관리자"
-MANAGER_APPS = ("accounts", "edu", "community", "auth")
+MANAGER_APPS = ("accounts", "edu", "community")
+# 회원(auth.User)은 보고, 고치고, 추가만 할 수 있어요. 그룹과 세부 권한은 최고 관리자만 다뤄요.
+MANAGER_AUTH_PERMS = ("view_user", "change_user", "add_user")
 
 
 def role_of(user):
@@ -81,4 +83,6 @@ def sync_manager_group(using="default", **kwargs):
     from django.contrib.auth.models import Group, Permission
 
     group, _ = Group.objects.using(using).get_or_create(name=MANAGER_GROUP)
-    group.permissions.set(Permission.objects.using(using).filter(content_type__app_label__in=MANAGER_APPS))
+    perms = Permission.objects.using(using).filter(content_type__app_label__in=MANAGER_APPS)
+    perms = perms | Permission.objects.using(using).filter(content_type__app_label="auth", codename__in=MANAGER_AUTH_PERMS)
+    group.permissions.set(perms)

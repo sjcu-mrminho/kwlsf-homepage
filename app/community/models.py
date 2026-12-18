@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Notice(models.Model):
@@ -51,6 +52,8 @@ class Post(models.Model):
     @property
     def masked_author(self):
         n = self.author_name or ""
+        if n == "연합회" and (self.author_id is None or self.author.is_staff):
+            return n  # 관리자 화면에서 연합회 이름으로 쓴 글
         if len(n) <= 1:
             return n
         if len(n) == 2:
@@ -68,6 +71,9 @@ class Answer(models.Model):
         verbose_name = "답변·댓글"
         verbose_name_plural = "답변·댓글"
         ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.who()} · {timezone.localtime(self.created_at):%Y-%m-%d %H:%M}" if self.created_at else "새 답변·댓글"
 
     def who(self):
         """화면에 보일 이름. 강사·관리자는 '연합회', 회원은 가운데를 가린 이름."""

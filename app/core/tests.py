@@ -293,3 +293,95 @@ class CommentTest(TestCase):
         self.assertEqual(self.client.post(f"/api/answers/{got[1]['id']}/delete").status_code, 403)
         self.assertEqual(self.client.post(f"/api/answers/{got[0]['id']}/delete").status_code, 200)
         self.assertEqual(Answer.objects.filter(post=p).count(), 1)
+
+
+class FinalCheckTest(TestCase):
+    """역할별 최종 점검에서 나온 문제가 다시 생기지 않게 확인해요."""
+
+    def setUp(self):
+        from accounts.models import Profile
+        from accounts.roles import MANAGER, set_role
+        self.boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        self.mgr = User.objects.create_user("mgr", password="x" * 12)
+        Profile.objects.create(user=self.mgr, name="김관리", phone="010-1")
+        set_role(self.mgr, MANAGER)
+        self.l2 = Course.objects.get(code="lifeguard2")
+
+    def test_manager_cannot_touch_superuser(self):
+        self.client.force_login(self.mgr)
+        r = self.client.post(f"/admin/auth/user/{self.boss.pk}/password/", {"password1": "Zz9!" * 4, "password2": "Zz9!" * 4})
+        self.assertEqual(r.status_code, 403)
+        self.boss.refresh_from_db()
+        self.assertTrue(self.boss.check_password("x" * 12))
+        self.assertEqual(self.client.get(f"/admin/auth/user/{self.boss.pk}/delete/").status_code, 403)
+        self.assertEqual(self.client.get("/admin/auth/group/").status_code, 403)
+        self.assertEqual(self.client.get("/admin/auth/user/").status_code, 200)  # 회원 목록은 그대로 써요
+
+    def test_admin_can_add_application_by_hand(self):
+        s = Session.objects.create(course=self.l2, title="손 신청 반", allow_general=True,
+                                   starts_on=timezone.localdate() + timedelta(days=10))
+        self.client.force_login(self.mgr)
+        r = self.client.post("/admin/edu/application/add/", {
+            "status": "applied", "payment_status": "unpaid", "session": s.pk, "funding": "일반",
+            "name": "전화신청", "birth": "1990-01-01", "phone": "010-7777-0000", "email": ""})
+        self.assertEqual(r.status_code, 302, r.content.decode()[:500])
+        a = Application.objects.get(name="전화신청")
+        self.assertIsNotNone(a.agreed_privacy_at)
+
+    def test_completion_action_follows_rules(self):
+        mk = dict(name="수강생", birth="1990-01-01", funding="일반", agreed_privacy_at=timezone.now())
+        done = Session.objects.create(course=self.l2, title="끝난 반", starts_on=timezone.localdate() - timedelta(days=20),
+                                      ends_on=timezone.localdate() - timedelta(days=10))
+        later = Session.objects.create(course=self.l2, title="시작 전 반", starts_on=timezone.localdate() + timedelta(days=5))
+        ok_ = Application.objects.create(session=done, status=Application.CONFIRMED, phone="010-1", **mk)
+        new = Application.objects.create(session=done, phone="010-2", **mk)
+        early = Application.objects.create(session=later, status=Application.CONFIRMED, phone="010-3", **mk)
+        self.client.force_login(self.boss)
+        self.client.post("/admin/edu/application/", {"action": "mark_completed", "_selected_action": [ok_.pk, new.pk, early.pk]})
+        for x in (ok_, new, early):
+            x.refresh_from_db()
+        self.assertEqual(ok_.status, Application.COMPLETED)
+        self.assertEqual(ok_.completed_on, done.ends_on)  # 끝난 반은 종료일로
+        self.assertEqual((new.status, early.status), (Application.APPLIED, Application.CONFIRMED))
+
+    def test_member_cannot_apply_twice_with_other_phone(self):
+        s = Session.objects.create(course=self.l2, title="두 번 반", allow_general=True,
+                                   starts_on=timezone.localdate() + timedelta(days=10))
+        u = User.objects.create_user("stu", password="x" * 12)
+        self.client.force_login(u)
+        data = {"session": s.id, "name": "홍길동", "birth": "1990-01-01", "funding": "일반", "agree_privacy": True}
+        r1 = self.client.post("/api/applications", json.dumps(data | {"phone": "010-1111-2222"}), content_type="application/json")
+        r2 = self.client.post("/api/applications", json.dumps(data | {"phone": "010-1111-3333"}), content_type="application/json")
+        self.assertEqual((r1.status_code, r2.status_code), (201, 400))
+        self.assertIn("이미 신청한 반", r2.json()["error"])
+
+    def test_missing_things_answer_in_json(self):
+        r = self.client.get("/api/posts/999999")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("찾는 내용이 없어요", r.json()["error"])
+        r = self.client.post("/api/posts/999999/comments")
+        self.assertIn("로그인", r.json()["error"])  # 한글이 \u 글자로 바뀌지 않아요
+        self.assertIn("로그인", r.content.decode())
+
+    def test_teaching_detail_counts_students(self):
+        from accounts.roles import INSTRUCTOR, set_role
+        from accounts.models import Profile
+        t = User.objects.create_user("t2", password="x" * 12)
+        Profile.objects.create(user=t, name="이강사", phone="010-9")
+        set_role(t, INSTRUCTOR)
+        s = Session.objects.create(course=self.l2, title="강사 반", starts_on=timezone.localdate())
+        s.instructors.add(t)
+        Application.objects.create(session=s, name="가", birth="1990-01-01", phone="010-5", funding="일반",
+                                   agreed_privacy_at=timezone.now())
+        self.client.force_login(t)
+        d = self.client.get(f"/api/teaching/{s.id}").json()
+        self.assertEqual(d["session"]["students"], 1)
+        self.assertEqual(self.client.get("/api/teaching/999999").json()["error"], "맡은 반이 아니거나 없는 반이에요.")
+
+    def test_required_label_particle(self):
+        from core.api import josa
+        self.assertEqual(josa("신청번호", "을를"), "신청번호를")
+        self.assertEqual(josa("이름", "을를"), "이름을")
+        self.assertEqual(josa("강사", "으로"), "강사로")
+        self.assertEqual(josa("관리자", "으로"), "관리자로")
+        self.assertEqual(josa("강습생", "으로"), "강습생으로")

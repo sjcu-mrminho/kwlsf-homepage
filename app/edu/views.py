@@ -61,11 +61,20 @@ def courses(request):
     visible = list(Session.objects.visible().select_related("course", "venue"))
     for c in Course.objects.filter(is_active=True):
         mine = [s for s in visible if s.course_id == c.id]
-        open_count = sum(1 for s in mine if s.status()[0] == "open")
+        states = [s.status()[0] for s in mine]
+        open_count = states.count("open")
+        if open_count:
+            label = "모집 중"
+        elif "upcoming" in states:
+            label = "모집 예정"
+        elif mine:
+            label = "신청 마감"  # 열린 반이 없고 앞으로 열 반도 없어요
+        else:
+            label = "일정 준비 중"
         out.append({
             "code": c.code, "page": c.page, "name": c.name, "summary": c.summary, "hours": c.hours,
             "fee_note": c.fee_note, "sessions": len(mine), "open_sessions": open_count,
-            "status_label": "모집 중" if open_count else ("모집 예정" if mine else "일정 준비 중"),
+            "status_label": label,
         })
     return ok({"courses": out})
 
@@ -110,6 +119,8 @@ def apply(request):
     if not v.yes(data.get("agree_privacy")):
         raise ApiError("개인정보 수집과 이용에 동의해야 신청할 수 있어요.", fields={"agree_privacy": "필수"})
     user = request.user if request.user.is_authenticated else None
+    if user and Application.objects.filter(session=session, user=user).exclude(status=Application.CANCELLED).exists():
+        raise ApiError("이미 신청한 반이에요. 마이페이지의 내 수강 내역에서 볼 수 있어요.")
     try:
         with transaction.atomic():
             locked = Session.objects.select_for_update().get(pk=session.pk)  # 정원 계산이 겹치지 않게

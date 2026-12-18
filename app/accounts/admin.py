@@ -7,6 +7,8 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import format_html
 
+from core.api import josa
+
 from .models import Profile
 from .roles import INSTRUCTOR, LABELS, MANAGER, STUDENT, role_of, set_role
 
@@ -47,9 +49,17 @@ class RoleFilter(admin.SimpleListFilter):
         return qs
 
 
+def _guarded(request, u):
+    """일반 관리자는 최고 관리자와 다른 관리자의 계정을 바꾸거나 지울 수 없어요."""
+    return not request.user.is_superuser and (u.is_superuser or (u.is_staff and u.pk != request.user.pk))
+
+
 def _change_role(request, queryset, role):
     n = 0
     for u in queryset:
+        if _guarded(request, u):
+            messages.warning(request, f"{u.username}은(는) 관리자 계정이라 최고 관리자만 역할을 바꿀 수 있어요.")
+            continue
         if u.is_superuser and role != MANAGER:
             messages.warning(request, f"{u.username}은(는) 최고 관리자라서 역할을 바꾸지 않았어요.")
             continue
@@ -59,7 +69,7 @@ def _change_role(request, queryset, role):
         set_role(u, role)
         n += 1
     if n:
-        messages.success(request, f"{n}명을 {LABELS[role]}(으)로 바꿨어요.")
+        messages.success(request, f"{n}명을 {josa(LABELS[role], '으로')} 바꿨어요.")
 
 
 @admin.action(description="강습생으로 바꾸기")
@@ -111,6 +121,16 @@ class MemberAdmin(UserAdmin):
             return self.add_fieldsets
         return self.superuser_fieldsets if request.user.is_superuser else self.fieldsets
 
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and _guarded(request, obj):
+            return False  # 비밀번호 바꾸기 화면도 이 확인을 거쳐요
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and _guarded(request, obj):
+            return False
+        return super().has_delete_permission(request, obj)
+
     def get_actions(self, request):
         actions = super().get_actions(request)
         if not request.user.is_superuser:
@@ -139,6 +159,25 @@ class MemberAdmin(UserAdmin):
         return timezone.localtime(obj.last_login).strftime("%m-%d %H:%M") if obj.last_login else "-"
 
 
+def _years_ago(d, n):
+    try:
+        return d.replace(year=d.year - n)
+    except ValueError:  # 2월 29일
+        return d.replace(year=d.year - n, day=28)
+
+
+class ProfileRoleFilter(RoleFilter):
+    def queryset(self, request, qs):
+        staff = Q(user__is_staff=True) | Q(user__is_superuser=True)
+        if self.value() == MANAGER:
+            return qs.filter(staff)
+        if self.value() == INSTRUCTOR:
+            return qs.exclude(staff).filter(role=INSTRUCTOR)
+        if self.value() == STUDENT:
+            return qs.exclude(staff).exclude(role=INSTRUCTOR)
+        return qs
+
+
 class RenewalFilter(admin.SimpleListFilter):
     title = "보수교육 기한"
     parameter_name = "renewal"
@@ -148,11 +187,11 @@ class RenewalFilter(admin.SimpleListFilter):
 
     def queryset(self, request, qs):
         today = timezone.localdate()
-        two_years_ago = today - timedelta(days=365 * 2)
+        # 기한 = 취득일 + 2년이라서, 취득일을 오늘과 90일 뒤에서 2년 뺀 날과 견줘요 (목록의 '남은 날'과 같은 기준)
         if self.value() == "soon":
-            return qs.filter(cert_acquired_on__gt=two_years_ago, cert_acquired_on__lte=today - timedelta(days=365 * 2 - 90))
+            return qs.filter(cert_acquired_on__gte=_years_ago(today, 2), cert_acquired_on__lte=_years_ago(today + timedelta(days=90), 2))
         if self.value() == "over":
-            return qs.filter(cert_acquired_on__lte=two_years_ago)
+            return qs.filter(cert_acquired_on__lt=_years_ago(today, 2))
         if self.value() == "none":
             return qs.filter(cert_acquired_on__isnull=True)
         return qs
@@ -162,7 +201,7 @@ class RenewalFilter(admin.SimpleListFilter):
 class ProfileAdmin(admin.ModelAdmin):
     list_display = ("name", "user", "role_label", "phone", "cert_acquired_on", "renewal_due", "notify_by")
     search_fields = ("name", "phone", "user__username")
-    list_filter = (RenewalFilter, "role", "notify_by")
+    list_filter = (RenewalFilter, ProfileRoleFilter, "notify_by")
     list_select_related = ("user",)
     readonly_fields = ("user", "role", "agreed_terms_at", "agreed_privacy_at", "created_at")
 

@@ -1,13 +1,12 @@
 """역할에 따라 홈페이지에서 보여 주는 것: 강사의 '내 강의', 로그인한 사람의 요약."""
 from django.db.models import Count, Q
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from accounts.roles import INSTRUCTOR, LABELS, MANAGER, can, role_of
 from community.models import Post
 from core.api import ApiError, api, ok
 
-from .models import Application, Session
+from .models import Application, Session, completion_date
 
 
 def _my_sessions(user):
@@ -94,8 +93,12 @@ def student_row(a, show_contact):
 @api(login=True)
 def teaching_session(request, pk):
     _need_teach(request)
-    s = get_object_or_404(_my_sessions(request.user), pk=pk)
-    apps = _active(s.applications.all()).order_by("name")
+    s = _my_sessions(request.user).filter(pk=pk).first()
+    if not s:
+        raise ApiError("맡은 반이 아니거나 없는 반이에요.", status=404)
+    apps = list(_active(s.applications.all()).order_by("name"))
+    s.n_students = len(apps)
+    s.n_completed = sum(a.status == Application.COMPLETED for a in apps)
     return ok({
         "session": teaching_row(s),
         "students": [student_row(a, True) for a in apps],
@@ -107,14 +110,18 @@ def teaching_session(request, pk):
 def complete_student(request, number):
     if not can(request.user, "complete_students"):
         raise ApiError("수료 처리는 강사와 관리자만 할 수 있어요.", status=403)
-    a = get_object_or_404(Application.objects.select_related("session"), number=number.upper(),
-                          session__in=_my_sessions(request.user))
+    a = Application.objects.select_related("session").filter(
+        number=number.strip().upper(), session__in=_my_sessions(request.user)).first()
+    if not a:
+        raise ApiError("맡은 반의 수강생이 아니에요.", status=404)
+    if a.status == Application.COMPLETED:
+        raise ApiError("이미 수료한 수강생이에요.")
     if a.status != Application.CONFIRMED:
         raise ApiError("관리자가 확정한 수강생만 수료로 바꿀 수 있어요.")
     if not _completable(a):
         raise ApiError("교육이 시작한 뒤에 수료로 바꿀 수 있어요.")
     a.status = Application.COMPLETED
-    a.completed_on = timezone.localdate()
+    a.completed_on = completion_date(a.session)
     note = f"{timezone.localtime().strftime('%Y-%m-%d %H:%M')} {request.user.username} 강사가 홈페이지에서 수료 처리"
     a.admin_note = (a.admin_note + "\n" + note).strip()
     a.save(update_fields=["status", "completed_on", "admin_note"])

@@ -93,7 +93,16 @@ class PostAdmin(admin.ModelAdmin):
     def written(self, obj):
         return timezone.localtime(obj.created_at).strftime("%Y-%m-%d")
 
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if "author_name" in form.base_fields:
+            form.base_fields["author_name"].required = False
+            form.base_fields["author_name"].help_text = "비워 두면 '연합회'로 나와요. 회원 글은 가운데 글자를 가려서 보여요."
+        return form
+
     def save_model(self, request, obj, form, change):
+        if not obj.author_name:
+            obj.author_name = "연합회"
         if not obj.author_id:
             obj.author = request.user
             obj.author_name = obj.author_name or "연합회"

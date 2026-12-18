@@ -56,7 +56,7 @@ async function api(path,opt={}){
  let res;
  try{res=await fetch('/api/'+path,init)}catch(e){throw new Error('서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.')}
  let data={};try{data=await res.json()}catch(e){}
- if(!res.ok){const err=new Error(data.error||'문제가 생겼어요. 잠시 뒤 다시 해 주세요.');err.status=res.status;err.login=!!data.login;throw err}
+ if(!res.ok){const err=new Error(data.error||(res.status===404?'찾는 내용이 없어요. 지워졌거나 주소가 바뀌었어요.':'문제가 생겼어요. 잠시 뒤 다시 해 주세요.'));err.status=res.status;err.login=!!data.login;throw err}
  return data;
 }
 let ME=null;
@@ -74,7 +74,7 @@ const P={
 'm5-4':()=>EMPTY('강사 사진, 이름, 경력, 맡은 과목을 넣을 자리예요.')+MEMO('확인 필요','강사 정보는 지금 홈페이지에 없어요. 실명과 사진은 본인 동의를 받은 뒤 올려야 해요.'),
 'm5-5':()=>`<p class="lead">바다와 강을 아끼고 사랑하는 사람들</p><p>(사)한국수상레저안전연합회는 수상·수중레저 전문가들이 뜻을 모아 1999년 1월 설립한 비영리 사단법인이에요. 2017년 3월 수상구조사 국가자격 위탁교육기관으로 지정되었고, 조종면허시험 대행, 수상안전교육, 조종면허 면제교육, 수상레저기구 안전검사도 맡고 있어요.</p>`,
 'm5-6':()=>T(['구분','안내'],[['전화','032-466-6115, 6119'],['팩스','032-462-8119'],['이메일','kwlsf2016@daum.net'],['주소','인천 남동구 인주대로 826 (구월동, 양지빌딩) 3층'],['지하철','인천지하철 2호선 남동구청역 4번 출구에서 걸어서 8분'],['상담 시간','평일 09:00 ~ 18:00, 점심 12:00 ~ 13:00']]),
-sitemap:()=>`<div class="smap">${M.map(([k,t,s])=>`<div><h3>${t}</h3><ul>${s.map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></div>`).join('')}</div>`,
+sitemap:()=>`<div class="smap">${M.map(([k,t,s])=>`<div><h3>${t}</h3><ul>${subs(s).map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></div>`).join('')}</div>`,
 terms:()=>EMPTY('이용약관 전문이 들어갈 자리예요.'),
 privacy:()=>EMPTY('개인정보처리방침 전문이 들어갈 자리예요.')
 };
@@ -83,7 +83,7 @@ privacy:()=>EMPTY('개인정보처리방침 전문이 들어갈 자리예요.')
 const BOARDS={'m3-1':{key:'review',write:'후기 쓰기',cols:['제목','글쓴이','날짜'],empty:'아직 올라온 후기가 없어요.',
   rule:'로그인한 회원 누구나 글과 댓글을 쓸 수 있고 바로 보여요. 관리자는 관리자 화면에서 글을 숨기거나 댓글을 지울 수 있어요.'},
  'm3-2':{key:'qna',write:'질문하기',cols:['제목','답변','날짜'],empty:'아직 올라온 질문이 없어요.',
-  rule:'로그인한 회원 누구나 질문할 수 있어요. 답변은 연합회 직원과 강사(관리자 계정)만 달 수 있어요.'},
+  rule:'로그인한 회원 누구나 질문할 수 있어요. 답변은 연합회 관리자와 강사만 달 수 있고, 화면에는 "연합회 답변"으로 나와요.'},
  'm3-3':{key:'jobs',write:'구인 글 올리기',cols:['제목','지역','마감'],empty:'아직 올라온 구인 소식이 없어요.',
   rule:'로그인한 회원 누구나 올릴 수 있어요. 사업장만 올리게 할지는 나중에 정해도 돼요.'},
  'm3-4':{key:'files',write:'자료 올리기',cols:['자료','종류','날짜'],empty:'아직 올라온 자료가 없어요.',
@@ -105,7 +105,7 @@ async home(){
 </div></section>
 <section class="sec in"><div class="three">
  <div><h3>교육 신청</h3><p>과정을 보고 일정을 골라 바로 신청해요.</p><ul><li><a href="#m2-1">교육일정</a></li><li><a href="#m2-2">수강신청</a></li><li><a href="#m2-3">신청 확인·취소</a></li><li><a href="#m2-4">교육장 안내</a></li></ul></div>
- <div><h3>마이페이지</h3><p>수강생과 자격 보유자를 위한 내 기록이에요.</p><ul><li><a href="#m4-1">내 수강 내역</a></li><li><a href="#m4-2">수료증 내려받기</a></li><li><a href="#m4-3">보수교육 알림</a></li><li><a href="#m4-4">내 정보</a></li></ul></div>
+ <div><h3>마이페이지</h3><p>수강생과 자격 보유자를 위한 내 기록이에요.</p><ul><li><a href="#m4-1">내 수강 내역</a></li><li><a href="#m4-2">수료증 내려받기</a></li><li><a href="#m4-3">보수교육 알림</a></li><li><a href="#m4-4">내 정보</a></li>${can('teach')?'<li><a href="#m4-5">내 강의</a></li>':''}</ul></div>
  <div><h3>커뮤니티</h3><p>합격 후기와 질문, 구인 소식을 나눠요.</p><ul><li><a href="#m3-1">합격 후기</a></li><li><a href="#m3-2">질문 게시판</a></li><li><a href="#m3-3">구인 소식</a></li><li><a href="#m3-4">자료실</a></li></ul></div>
 </div></section>
 <section class="sec in" style="padding-top:0"><div class="news">
@@ -124,13 +124,16 @@ async 'm2-1'(){
 
 async 'm2-2'(param){
  const [{courses},{sessions}]=await Promise.all([api('courses'),api('sessions')]);
- let pick=null,course=courses[0]?.code||'';
- if(param&&param[0]==='s'){pick=sessions.find(s=>'s'+s.id===param);if(pick)course=pick.course}
+ let pick=null,course=(courses.find(c=>c.open_sessions>0)||courses[0])?.code||'',note='';
+ if(param&&param[0]==='s'){pick=sessions.find(s=>'s'+s.id===param);
+  if(pick&&pick.status==='open')course=pick.course;
+  else{if(pick)course=pick.course;note=pick?`고른 반(${esc(pick.course_name)} ${esc(pick.title)})은 지금 신청을 받지 않아요 (${esc(pick.status_label)}). 다른 반을 골라 주세요.`:'고른 반은 지금 신청을 받지 않아요. 다른 반을 골라 주세요.';pick=null}}
  else if(param&&courses.some(c=>c.code===param))course=param;
+ else if(param)note='이 과정은 지금 신청을 받지 않아요. 다른 과정을 골라 주세요.';
  APPLY={courses,sessions};
  const u=ME||{};
  return MEMO('아직 정하지 않은 것','개인정보 동의 문구와 보관 기간, 결제 방법은 아직 정하지 않았어요. 지금은 신청만 받고, 입금 확인은 관리자 화면에서 표시해요.')+
- `<form class="frm" data-form="apply" novalidate>
+ (note?`<p class="hint warn">${note}</p>`:'')+`<form class="frm" data-form="apply" novalidate>
  <label>과정<select name="course" data-course>${courses.map(c=>`<option value="${esc(c.code)}"${c.code===course?' selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
  <label>반<select name="session" data-session required>${sessionOptions(course,pick&&pick.id)}</select></label>
  <p class="hint" data-sinfo></p>
@@ -180,7 +183,7 @@ async 'm4-5'(param){if(!ME)return needLogin();
  if(!can('teach'))return EMPTY('내 강의는 강사로 지정된 회원만 볼 수 있어요. 강사라면 연합회 관리자에게 강사 지정을 부탁해 주세요.');
  if(param){const d=await api('teaching/'+encodeURIComponent(param)),s=d.session;
   const head=`<div class="cards"><article><b>${esc(s.course_name)} ${esc(s.title)}</b><small>${esc(s.period)}${s.schedule_note?', '+esc(s.schedule_note):''}${s.venue?', '+esc(s.venue):''}</small><span class="big">${s.students}명${s.capacity?` / 정원 ${s.capacity}`:''}</span></article></div>`+(s.days&&s.days.length?`<h2>날짜별 일정</h2>`+dayList(s.days):'');
-  const rows=d.students.map(a=>[esc(a.name),esc(a.phone),esc(a.funding),tag(a.status_label,TONE[a.status]),esc(a.payment_label),a.status==='completed'?esc(a.completed_on||''):(d.can_complete&&a.can_complete?`<button class="sbtn" data-act="complete" data-number="${esc(a.number)}" data-name="${esc(a.name)}">수료 처리</button>`:'<small>확정 뒤, 교육 시작 후</small>')]);
+  const rows=d.students.map(a=>[esc(a.name),esc(a.phone),esc(a.funding),tag(a.status_label,TONE[a.status]),esc(a.payment_label),a.status==='completed'?esc(a.completed_on||'')+` <a class="more" href="/api/certificates/${encodeURIComponent(a.number)}" target="_blank" rel="noopener">수료증</a>`:(d.can_complete&&a.can_complete?`<button class="sbtn" data-act="complete" data-number="${esc(a.number)}" data-name="${esc(a.name)}">수료 처리</button>`:'<small>확정 뒤, 교육 시작 후</small>')]);
   return head+(rows.length?T(['이름','휴대전화','지원','상태','결제','수료'],rows,{stack:1}):EMPTY('이 반에 신청한 사람이 아직 없어요.'))+
   `<p class="acts2"><a class="more" href="#m4-5">내 강의 목록</a></p>`+
   MEMO('지금 정해 둔 방식','강사는 맡은 반 수강생의 연락처를 보고, 관리자가 확정한 수강생을 교육이 시작한 뒤 수료로 바꿀 수 있어요. 출석과 점수 기록은 아직 없어요.')}
@@ -233,7 +236,7 @@ function minePanel(m){const it=[];
 function writeForm(k,b){return `<form class="frm" data-form="post" data-board="${b.key}" data-back="${k}" novalidate><label>제목<input name="title" required maxlength="150"></label>${b.key==='jobs'?`<div class="two"><label>지역<input name="region" maxlength="40" placeholder="예: 부산 해운대"></label><label>마감일<input name="deadline" type="date"></label></div>`:''}<label>내용<textarea name="body" rows="10" required></textarea></label><button class="btn" type="submit">올리기</button><p class="msg" aria-live="polite"></p></form><p><a class="more" href="#${k}">목록으로</a></p>`}
 function searchBar(q,right){return `<form class="wbar" data-form="search"><input type="search" name="q" value="${esc(q)}" placeholder="제목이나 내용으로 찾기" aria-label="검색">${right||''}</form>`}
 function fileLink(f){return f?`<p class="file"><a class="more" href="${esc(f.url)}" target="_blank" rel="noopener">첨부파일: ${esc(f.name)}</a></p>`:''}
-function appTable(list,withCancel){return T(['신청번호','과정','반','교육기간','상태','결제','다음 할 일'].concat(withCancel?['']:[]),list.map(a=>[esc(a.number),esc(a.course_name),esc(a.session_title),esc(period(a.starts_on,a.ends_on)),tag(a.status_label,TONE[a.status]),esc(a.payment_label)+(a.fee!=null?`<br><small>${won(a.fee)}</small>`:''),esc(a.next_step)].concat(withCancel?[a.can_cancel?`<button class="sbtn" data-act="cancel" data-number="${esc(a.number)}">취소</button>`:'']:[])),{stack:1})}
+function appTable(list,withCancel){return T(['신청번호','과정','반','교육기간','상태','결제','다음 할 일'].concat(withCancel?['']:[]),list.map(a=>[esc(a.number),esc(a.course_name),esc(a.session_title),esc(period(a.starts_on,a.ends_on)),tag(a.status_label,TONE[a.status]),(a.status==='cancelled'?'-':esc(a.payment_label)+(a.fee!=null?`<br><small>${won(a.fee)}</small>`:'')),esc(a.next_step)].concat(withCancel?[a.can_cancel?`<button class="sbtn" data-act="cancel" data-number="${esc(a.number)}">취소</button>`:'']:[])),{stack:1})}
 let APPLY={courses:[],sessions:[]},HOMEDATA={boards:{}},LISTQ={};
 function sessionOptions(course,pickId){const all=APPLY.sessions.filter(s=>s.course===course),list=all.filter(s=>s.status==='open'),rest=all.filter(s=>s.status!=='open');
  const lbl=s=>esc(s.title)+(s.starts_on?' ('+esc(period(s.starts_on,s.ends_on))+')':'');
@@ -270,8 +273,12 @@ async function show(keepScroll){
  const af=view.querySelector('form[data-form=apply]');if(af)syncApply(af);
  if(!keepScroll&&location.hash&&window.scrollTo)window.scrollTo(0,0)}
 /* 교육과정 안내 화면 위쪽에 그 과정의 공개된 일정을 붙여요 (관리자 화면에서 올린 일정) */
+const COURSE_PAGES=['m1-1','m1-2','m1-4','m1-5','m1-6'];
 async function courseSessions(k,my){try{
- const {courses}=await api('courses'),c=courses.find(x=>x.page===k);if(!c)return;
+ const {courses}=await api('courses'),c=courses.find(x=>x.page===k);
+ if(!c){if(my!==seq||!COURSE_PAGES.includes(k))return;const cnt=view.querySelector('.cnt');if(!cnt)return;
+  cnt.querySelectorAll('a[href^="#m2-2"]').forEach(x=>x.remove());
+  const n=document.createElement('p');n.className='hint warn';n.textContent='이 과정은 지금 운영하지 않아서 신청을 받지 않아요.';cnt.prepend(n);return}
  const {sessions}=await api('sessions?course='+encodeURIComponent(c.code));if(my!==seq)return;
  const box=document.createElement('section');box.className='csess';
  box.innerHTML=`<h2>교육일정</h2>`+(sessions.length?T(['반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on)||'날짜 확인 필요')+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:'')+daySum(s.days),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status]),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1}):`<p class="hint">지금 공개된 일정이 없어요.</p>`);
@@ -281,7 +288,7 @@ function paintUser(){
  paintMenus();
  const u=document.querySelector('.util .in');
  u.innerHTML=ME?`<span class="who">${esc(ME.name)}님${ME.role_label&&ME.role!=='student'?` <small class="role">${esc(ME.role_label)}</small>`:''}</span><a href="#m4-1">마이페이지</a>${can('teach')?'<a href="#m4-5">내 강의</a>':''}${can('admin')?'<a href="/admin/">관리자 화면</a>':''}<a href="#" data-act="logout">로그아웃</a>`:`<a href="#login">로그인</a><a href="#join">회원가입</a><a href="#m4-1">마이페이지</a>`;
- $('mnavacts').innerHTML=`<a class="ask" href="#m2-2">수강신청</a>`+(ME?`<a class="ask" style="background:var(--lane)" href="#m4-1">마이페이지</a>`:`<a class="ask" style="background:var(--lane)" href="#login">로그인</a>`)}
+ $('mnavacts').innerHTML=`<a class="ask" href="#m2-2">수강신청</a>`+(ME?`<a class="ask" style="background:var(--lane)" href="#m4-1">마이페이지</a>`+(can('teach')?`<a class="ask" style="background:var(--lane)" href="#m4-5">내 강의</a>`:''):`<a class="ask" style="background:var(--lane)" href="#login">로그인</a>`)}
 
 /* ---------- 폼 보내기 ---------- */
 const SUBMIT={
@@ -291,7 +298,7 @@ const SUBMIT={
   if(!v.agree_privacy)throw new Error('개인정보 수집·이용 동의에 체크해 주세요.');
   const d=await api('applications',{method:'POST',body:{session:v.session,name:v.name,birth:v.birth,phone:v.phone,email:v.email,funding:v.funding,agree_privacy:v.agree_privacy}});const a=d.application;
   f.outerHTML=`<div class="done"><b>신청을 받았어요</b><p>신청번호 <strong class="num">${esc(a.number)}</strong></p><p>${esc(a.course_name)} ${esc(a.session_title)}${a.fee!=null?', 교육비 '+won(a.fee):''}</p><p>${ME?'마이페이지에서 진행 상황을 볼 수 있어요.':'비회원 신청이라 신청번호를 꼭 적어 두세요. 신청 확인·취소에서 신청번호, 이름, 휴대전화로 찾을 수 있어요.'}</p><p><a class="b1" href="${ME?'#m4-1':'#m2-3'}">${ME?'내 수강 내역 보기':'신청 확인하기'}</a></p></div>`},
- async lookup(f,v){const d=await api('applications/lookup',{method:'POST',body:v});LOOKUP=v;$('lookupres').innerHTML=appTable([d.application],true);return ''},
+ async lookup(f,v){$('lookupres').innerHTML='';LOOKUP=null;const d=await api('applications/lookup',{method:'POST',body:v});LOOKUP=v;$('lookupres').innerHTML=appTable([d.application],true);return ''},
  async login(f,v){const d=await api('auth/login',{method:'POST',body:v});ME=d.user;paintUser();say(ME.name+'님, 반가워요.');go(sessionStorage.getItem('next')||(ME.role==='instructor'?'#m4-5':'#m4-1'))},
  async join(f,v){const d=await api('auth/signup',{method:'POST',body:v});ME=d.user;paintUser();say('가입을 마쳤어요.');go(sessionStorage.getItem('next')||'#m4-1')},
  async profile(f,v){const d=await api('me/update',{method:'POST',body:v});ME=d.user;paintUser();return '저장했어요.'},
@@ -318,7 +325,7 @@ document.addEventListener('click',async e=>{
   else if(a.dataset.act==='cancel'){if(!confirm(`신청번호 ${a.dataset.number} 신청을 취소할까요? 되돌릴 수 없어요.`))return;
    const inLookup=!!a.closest('#lookupres');const body=inLookup&&LOOKUP?{...LOOKUP,number:a.dataset.number}:{number:a.dataset.number};
    await api('applications/cancel',{method:'POST',body});say('신청을 취소했어요.');if(inLookup&&LOOKUP){const d=await api('applications/lookup',{method:'POST',body:LOOKUP});$('lookupres').innerHTML=appTable([d.application],true)}else show(true)}
-  else if(a.dataset.act==='complete'){if(!confirm(`${a.dataset.name}님을 수료로 바꿀까요? 수료증을 열 수 있게 돼요.`))return;
+  else if(a.dataset.act==='complete'){if(!confirm(`${a.dataset.name}님을 수료로 바꿀까요?\n수료증을 열 수 있게 되고, 강사 화면에서는 되돌릴 수 없어요. 잘못 바꿨으면 연합회 관리자에게 알려 주세요.`))return;
    await api('teaching/students/'+encodeURIComponent(a.dataset.number)+'/complete',{method:'POST'});say(a.dataset.name+'님을 수료로 바꿨어요.');show(true)}
   else if(a.dataset.act==='delans'){if(!confirm('이 댓글을 지울까요?'))return;await api('answers/'+a.dataset.id+'/delete',{method:'POST'});say('지웠어요.');show(true)}
   else if(a.dataset.act==='delpost'){if(!confirm('이 글을 지울까요? 되돌릴 수 없어요.'))return;await api('posts/'+a.dataset.id+'/delete',{method:'POST'});say('글을 지웠어요.');location.hash='#'+a.dataset.back}
