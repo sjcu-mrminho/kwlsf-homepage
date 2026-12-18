@@ -171,6 +171,6 @@ def certificates(request):
 @api(login=True)
 def certificate(request, number):
     a = get_object_or_404(Application.objects.select_related("session__course"), number=number.upper(), status=Application.COMPLETED)
-    if a.user_id != request.user.id and not request.user.is_staff:
+    if a.user_id != request.user.id and not request.user.is_staff and not a.session.instructors.filter(pk=request.user.pk).exists():
         raise Http404
     return render(request, "edu/certificate.html", {"a": a})

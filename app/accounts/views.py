@@ -11,6 +11,7 @@ from core import validators as v
 from core.api import ApiError, api, body, ok, text
 
 from .models import Profile
+from .roles import CAN, LABELS, role_of
 
 
 def me_json(user):
@@ -28,6 +29,9 @@ def me_json(user):
         "renewal_days_left": (due - timezone.localdate()).days if due else None,
         "notify_by": p.notify_by if p else "email",
         "is_staff": user.is_staff,
+        "role": role_of(user),
+        "role_label": LABELS[role_of(user)],
+        "can": sorted(CAN[role_of(user)]),
     }
 
 

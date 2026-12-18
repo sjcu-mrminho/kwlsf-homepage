@@ -95,3 +95,73 @@ class AdminTest(TestCase):
                     "/admin/edu/venue/", "/admin/community/post/", "/admin/community/post/add/", "/admin/community/notice/",
                     "/admin/auth/user/", "/admin/accounts/profile/"]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
+        for url in ["/admin/edu/application/?todo=new", "/admin/edu/application/?todo=unpaid", "/admin/edu/application/?todo=complete",
+                    "/admin/edu/session/?phase=now", "/admin/community/post/?board__exact=qna&answered=no",
+                    "/admin/accounts/profile/?renewal=soon", "/admin/auth/user/?role=instructor"]:
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            self.assertNotIn("?e=1", r.get("Location", ""), url)
+        self.assertContains(self.client.get("/admin/"), "오늘 챙길 일")
+
+    def test_role_actions(self):
+        from accounts.models import Profile
+        boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        u = User.objects.create_user("t1", password="x" * 12)
+        Profile.objects.create(user=u, name="강사", phone="010")
+        self.client.force_login(boss)
+        self.client.post("/admin/auth/user/", {"action": "to_instructor", "_selected_action": [u.pk]})
+        u.refresh_from_db()
+        self.assertEqual((u.profile.role, u.is_staff), ("instructor", False))
+        self.client.post("/admin/auth/user/", {"action": "to_manager", "_selected_action": [u.pk]})
+        u.refresh_from_db()
+        self.assertTrue(u.is_staff)
+        self.assertTrue(u.groups.filter(name="관리자").exists())
+        self.client.force_login(u)  # 관리자 그룹으로 관리자 화면이 열려요
+        self.assertEqual(self.client.get("/admin/edu/application/").status_code, 200)
+
+
+class RoleTest(TestCase):
+    def setUp(self):
+        from accounts.models import Profile
+        from accounts.roles import INSTRUCTOR, set_role
+        self.s = Session.objects.create(course=Course.objects.get(code="lifeguard2"), title="강사 반",
+                                        starts_on=timezone.localdate() - timedelta(days=1))
+        self.other = Session.objects.create(course=self.s.course, title="다른 반", starts_on=timezone.localdate())
+        self.t = User.objects.create_user("teacher", password="x" * 12)
+        Profile.objects.create(user=self.t, name="김강사", phone="010")
+        set_role(self.t, INSTRUCTOR)
+        self.s.instructors.add(self.t)
+        mk = dict(name="수강생", birth="1990-01-01", phone="010-2", funding="일반", agreed_privacy_at=timezone.now())
+        self.a = Application.objects.create(session=self.s, status=Application.CONFIRMED, **mk)
+        self.b = Application.objects.create(session=self.s, **mk | {"phone": "010-3"})
+        self.c = Application.objects.create(session=self.other, status=Application.CONFIRMED, **mk | {"phone": "010-4"})
+        self.student = User.objects.create_user("stu", password="x" * 12)
+
+    def test_student_cannot_teach_or_answer(self):
+        self.client.force_login(self.student)
+        me = self.client.get("/api/me").json()["user"]
+        self.assertEqual(me["role"], "student")
+        self.assertNotIn("teach", me["can"])
+        self.assertEqual(self.client.get("/api/teaching").status_code, 403)
+        self.assertEqual(self.client.get("/admin/").status_code, 302)
+
+    def test_instructor_sees_only_own_class_and_completes(self):
+        self.client.force_login(self.t)
+        self.assertEqual(self.client.get("/admin/").status_code, 302)  # 강사는 관리자 화면에 못 들어가요
+        rows = self.client.get("/api/teaching").json()["sessions"]
+        self.assertEqual([r["id"] for r in rows], [self.s.id])
+        self.assertEqual(self.client.get(f"/api/teaching/{self.other.id}").status_code, 404)
+        self.assertEqual(self.client.post(f"/api/teaching/students/{self.c.number}/complete").status_code, 404)
+        self.assertEqual(self.client.post(f"/api/teaching/students/{self.b.number}/complete").status_code, 400)  # 확정 전
+        self.assertEqual(self.client.post(f"/api/teaching/students/{self.a.number}/complete").status_code, 200)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.status, Application.COMPLETED)
+        self.assertEqual(self.client.get(f"/api/certificates/{self.a.number}").status_code, 200)
+        summary = self.client.get("/api/me/summary").json()["summary"]
+        self.assertEqual(summary["teaching"], 1)
+
+    def test_instructor_answers_qna(self):
+        p = Post.objects.create(board=Post.QNA, title="q", body="b", author_name="x")
+        self.client.force_login(self.t)
+        r = self.client.post(f"/api/posts/{p.id}/answers", json.dumps({"body": "답"}), content_type="application/json")
+        self.assertEqual(r.status_code, 201)

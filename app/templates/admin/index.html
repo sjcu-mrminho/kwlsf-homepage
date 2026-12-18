@@ -1,0 +1,93 @@
+{% extends "admin/base_site.html" %}
+{% comment %}관리자 첫 화면: 오늘 챙길 일. 숫자는 core/dashboard.py 에서 만들어요.{% endcomment %}
+
+{% block bodyclass %}{{ block.super }} dashboard kw-home{% endblock %}
+{% block coltype %}colMS{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+
+{% block content_title %}<h1>오늘 챙길 일 <small>{{ today|date:"Y년 n월 j일 (D)" }}</small></h1>{% endblock %}
+
+{% block content %}
+<div id="content-main" class="kw-dash">
+  <div class="kw-cards">
+    {% for c in cards %}
+    <a class="kw-card tone-{{ c.tone }}{% if not c.n %} zero{% endif %}" href="{{ c.url }}">
+      <span class="lbl">{{ c.label }}</span><b class="n">{{ c.n }}</b><small>{{ c.hint }}</small>
+    </a>
+    {% endfor %}
+  </div>
+
+  <section class="kw-box">
+    <header><h2>다가오는 교육일정</h2><a href="{% url 'admin:edu_session_add' %}" class="kw-btn">새 일정 만들기</a></header>
+    {% if sessions %}
+    <table class="kw-table">
+      <thead><tr><th>과정과 반</th><th>기간</th><th>교육장</th><th>강사</th><th class="num">신청</th><th></th></tr></thead>
+      <tbody>
+      {% for s in sessions %}
+        <tr>
+          <td><a href="{{ s.url }}"><b>{{ s.obj.course.name }}</b><br><span class="quiet">{{ s.obj.title }}</span></a></td>
+          <td>{{ s.obj.starts_on|date:"n/j" }}{% if s.obj.ends_on and s.obj.ends_on != s.obj.starts_on %} ~ {{ s.obj.ends_on|date:"n/j" }}{% endif %}<br><span class="kw-tag{% if s.when == '진행 중' %} on{% endif %}">{{ s.when }}</span></td>
+          <td>{{ s.obj.venue|default:"미정" }}</td>
+          <td>{{ s.teachers }}</td>
+          <td class="num">{{ s.fill }}</td>
+          <td><a href="{{ s.apps_url }}">신청자 보기</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="kw-empty">앞으로 60일 안에 시작하는 일정이 없어요.</p>{% endif %}
+  </section>
+
+  <section class="kw-box">
+    <header><h2>최근 수강신청</h2><a href="{% url 'admin:edu_application_changelist' %}">전체 보기</a></header>
+    {% if recent_apps %}
+    <table class="kw-table">
+      <thead><tr><th>신청번호</th><th>이름</th><th>과정과 반</th><th>상태</th><th>결제</th><th>신청일</th></tr></thead>
+      <tbody>
+      {% for a in recent_apps %}
+        <tr>
+          <td><a href="{% url 'admin:edu_application_change' a.pk %}"><code>{{ a.number }}</code></a></td>
+          <td>{{ a.name }}{% if not a.user_id %} <span class="quiet">(비회원)</span>{% endif %}</td>
+          <td>{{ a.session.course.name }}<br><span class="quiet">{{ a.session.title }}</span></td>
+          <td><span class="kw-badge st-{{ a.status }}">{{ a.get_status_display }}</span></td>
+          <td><span class="kw-badge pay-{{ a.payment_status }}">{{ a.get_payment_status_display }}</span></td>
+          <td>{{ a.created_at|date:"n/j H:i" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="kw-empty">아직 신청이 없어요.</p>{% endif %}
+  </section>
+
+  <div class="kw-two">
+    <section class="kw-box">
+      <header><h2>답변 기다리는 질문</h2><a href="{% url 'admin:community_post_changelist' %}?board__exact=qna&answered=no">전체 보기</a></header>
+      {% if qna_waiting %}<ul class="kw-list">{% for p in qna_waiting %}
+        <li><a href="{% url 'admin:community_post_change' p.pk %}">{{ p.title }}</a><span class="quiet">{{ p.author_name }} · {{ p.created_at|date:"n/j" }}</span></li>
+      {% endfor %}</ul>{% else %}<p class="kw-empty">답변을 기다리는 질문이 없어요.</p>{% endif %}
+    </section>
+    <section class="kw-box">
+      <header><h2>최근 글</h2><a href="{% url 'admin:community_post_changelist' %}">전체 보기</a></header>
+      {% if recent_posts %}<ul class="kw-list">{% for p in recent_posts %}
+        <li><a href="{% url 'admin:community_post_change' p.pk %}"><span class="kw-tag">{{ p.get_board_display }}</span> {{ p.title }}</a><span class="quiet">{{ p.author_name }} · {{ p.created_at|date:"n/j" }}</span></li>
+      {% endfor %}</ul>{% else %}<p class="kw-empty">아직 글이 없어요.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block sidebar %}
+<div id="content-related" class="kw-side">
+  <div class="module kw-quick">
+    <h2>바로 하기</h2>
+    <ul>
+      <li><a href="{% url 'admin:edu_session_add' %}">새 교육일정 만들기</a></li>
+      <li><a href="{% url 'admin:community_notice_add' %}">공지 쓰기</a></li>
+      <li><a href="{% url 'admin:edu_application_changelist' %}?todo=new">새 신청 확정하기</a></li>
+      <li><a href="{% url 'admin:auth_user_changelist' %}">회원 역할 바꾸기</a></li>
+    </ul>
+  </div>
+  {% include "admin/app_list.html" with app_list=app_list show_changelinks=False %}
+</div>
+{% endblock %}

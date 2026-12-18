@@ -1,6 +1,6 @@
 /* (사)한국수상레저안전연합회 수상구조사 교육 홈페이지
  * 화면은 주소의 # 뒤(예: #m2-2)로 바뀌어요. 데이터는 /api/ 아래 백엔드(Django)에서 가져와요.
- * 메뉴 이름과 순서는 M, 바뀌지 않는 안내 페이지 내용은 P, 데이터를 불러오는 화면은 D에 있어요.
+ * 메뉴 이름과 순서는 M (세 번째 값이 있으면 그 권한이 있는 사람에게만 보여요. 권한 이름은 app/accounts/roles.py), 바뀌지 않는 안내 페이지 내용은 P, 데이터를 불러오는 화면은 D에 있어요.
  */
 (function(){
 'use strict';
@@ -8,13 +8,18 @@ const M=[
  ['m1','교육과정',[['m1-6','수상구조사 1급 사전교육'],['m1-1','수상구조사 2급 사전교육'],['m1-2','수상구조사 보수교육'],['m1-4','래프팅가이드'],['m1-5','응급처치요원']]],
  ['m2','일정·신청',[['m2-1','교육일정'],['m2-2','수강신청'],['m2-3','신청 확인·취소'],['m2-4','교육장 안내']]],
  ['m3','커뮤니티',[['m3-1','합격 후기'],['m3-2','질문 게시판'],['m3-3','구인 소식'],['m3-4','자료실']]],
- ['m4','마이페이지',[['m4-1','내 수강 내역'],['m4-2','수료증'],['m4-3','보수교육 알림'],['m4-4','내 정보']]],
+ ['m4','마이페이지',[['m4-1','내 수강 내역'],['m4-2','수료증'],['m4-3','보수교육 알림'],['m4-4','내 정보'],['m4-5','내 강의','teach']]],
  ['m5','안내',[['m5-1','수상구조사란'],['m5-2','공지사항'],['m5-3','자주 묻는 질문'],['m5-4','강사 소개'],['m5-5','연합회 소개'],['m5-6','문의와 오시는 길']]]
 ];
 const SITE='한국수상레저안전연합회';
 const R={};M.forEach(([mk,mt,s])=>{s.forEach(([k,t])=>R[k]={t,m:mk,mt});R[mk]={go:s[0][0]}});
 const $=id=>document.getElementById(id);
-$('gnb').innerHTML=M.map(([k,t,s])=>`<li data-m="${k}"><a href="#${s[0][0]}">${t}</a><ul>${s.map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></li>`).join('');
+const can=w=>!!(ME&&ME.can&&ME.can.includes(w));
+const subs=s=>s.filter(x=>!x[2]||can(x[2]));
+function paintMenus(){
+ $('gnb').innerHTML=M.map(([k,t,s])=>`<li data-m="${k}"><a href="#${s[0][0]}">${t}</a><ul>${subs(s).map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></li>`).join('');
+ $('mnav').innerHTML=M.map(([k,t,s])=>`<details><summary>${t}</summary><ul>${subs(s).map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></details>`).join('')+`<p style="margin:14px 0 0;display:flex;gap:8px;flex-wrap:wrap" id="mnavacts"></p>`;
+ const [k]=route();const m=R[k]?R[k].m:'';document.querySelectorAll('#gnb>li').forEach(li=>li.classList.toggle('on',li.dataset.m===m))}
 // 전체 메뉴 열고 닫기: 위 메뉴에 들어오면 열고, 머리글을 벗어나면 닫아요
 (()=>{const hd=document.querySelector('.hd'),g=$('gnb');if(!hd||!g)return;
  const open=()=>{if(hd.classList.contains('mega'))return;hd.classList.add('mega');hd.style.setProperty('--megah',Math.max(...[...g.querySelectorAll('ul')].map(u=>u.offsetHeight))+'px')};
@@ -23,7 +28,6 @@ $('gnb').innerHTML=M.map(([k,t,s])=>`<li data-m="${k}"><a href="#${s[0][0]}">${t
  g.addEventListener('focusin',open);hd.addEventListener('focusout',e=>{if(!hd.contains(e.relatedTarget))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&hd.classList.contains('mega')){close();document.activeElement?.blur?.()}});
  window.addEventListener('hashchange',close);})();
-$('mnav').innerHTML=M.map(([k,t,s])=>`<details><summary>${t}</summary><ul>${s.map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></details>`).join('')+`<p style="margin:14px 0 0;display:flex;gap:8px;flex-wrap:wrap" id="mnavacts"></p>`;
 
 /* ---------- 작은 도구 ---------- */
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -86,9 +90,9 @@ function pager(meta,base){if(!meta||meta.pages<=1)return '';let h='<nav class="p
 
 const D={
 async home(){
- const [c,h]=await Promise.all([api('courses').catch(()=>({courses:[]})),api('home').catch(()=>({notices:[],boards:{}}))]);
+ const [c,h,my]=await Promise.all([api('courses').catch(()=>({courses:[]})),api('home').catch(()=>({notices:[],boards:{}})),ME?api('me/summary').catch(()=>null):null]);
  HOMEDATA=h;
- return `
+ return `${my?minePanel(my.summary):''}
 <section class="hero"><div class="in">
  <div><h1>수상구조사 교육, 신청부터 자격 관리까지 한곳에서</h1><p>교육을 고르고 신청하고, 수강 내역과 수료증, 보수교육 시기까지 내 계정에서 챙겨요. 먼저 해 본 사람들의 후기와 질문도 함께 볼 수 있어요.</p>
  <div class="acts"><a class="b1" href="#m2-2">수강신청하기</a><a class="b2" href="#m4-1">내 수강 내역 보기</a></div></div>
@@ -167,6 +171,18 @@ async 'm4-4'(){if(!ME)return needLogin();const u=ME;
  <div class="two"><label>수상구조사 자격 취득일 (있다면)<input name="cert_acquired_on" type="date" value="${esc(u.cert_acquired_on||'')}"></label><label>보수교육 알림 방법<select name="notify_by"><option value="email"${u.notify_by==='email'?' selected':''}>이메일</option><option value="sms"${u.notify_by==='sms'?' selected':''}>문자</option></select></label></div>
  <button class="btn" type="submit">저장하기</button><p class="msg" aria-live="polite"></p></form><p style="margin-top:24px"><button class="sbtn" data-act="logout">로그아웃</button></p>`},
 
+async 'm4-5'(param){if(!ME)return needLogin();
+ if(!can('teach'))return EMPTY('내 강의는 강사로 지정된 회원만 볼 수 있어요. 강사라면 연합회 관리자에게 강사 지정을 부탁해 주세요.');
+ if(param){const d=await api('teaching/'+encodeURIComponent(param)),s=d.session;
+  const head=`<div class="cards"><article><b>${esc(s.course_name)} ${esc(s.title)}</b><small>${esc(s.period)}${s.schedule_note?', '+esc(s.schedule_note):''}${s.venue?', '+esc(s.venue):''}</small><span class="big">${s.students}명${s.capacity?` / 정원 ${s.capacity}`:''}</span></article></div>`;
+  const rows=d.students.map(a=>[esc(a.name),esc(a.phone),esc(a.funding),tag(a.status_label,TONE[a.status]),esc(a.payment_label),a.status==='completed'?esc(a.completed_on||''):(d.can_complete&&a.can_complete?`<button class="sbtn" data-act="complete" data-number="${esc(a.number)}" data-name="${esc(a.name)}">수료 처리</button>`:'<small>확정 뒤, 교육 시작 후</small>')]);
+  return head+(rows.length?T(['이름','휴대전화','지원','상태','결제','수료'],rows,{stack:1}):EMPTY('이 반에 신청한 사람이 아직 없어요.'))+
+  `<p class="acts2"><a class="more" href="#m4-5">내 강의 목록</a></p>`+
+  MEMO('지금 정해 둔 방식','강사는 맡은 반 수강생의 연락처를 보고, 관리자가 확정한 수강생을 교육이 시작한 뒤 수료로 바꿀 수 있어요. 출석과 점수 기록은 아직 없어요.')}
+ const {sessions}=await api('teaching');
+ if(!sessions.length)return EMPTY('맡은 반이 아직 없어요. 관리자가 관리자 화면의 교육일정에서 강사로 넣으면 여기에 나와요.');
+ return T(['과정','반','기간','수강생','수료','단계'],sessions.map(s=>[esc(s.course_name),`<a href="#m4-5/${s.id}">${esc(s.title)}</a>`,esc(s.period),`${s.students}명${s.capacity?' / '+s.capacity:''}`,`${s.completed}명`,tag(s.phase,s.phase==='진행 중'?'ok':s.phase==='끝남'?'off':'')]),{stack:1})},
+
 async 'm5-2'(param){
  if(param){const {notice:n}=await api('notices/'+encodeURIComponent(param));
   return `<article class="post"><h2>${esc(n.title)}</h2><p class="meta">${esc(n.date)} · 조회 ${n.views}</p><div class="pre">${esc(n.body)}</div>${fileLink(n.attachment)}</article><p><a class="more" href="#m5-2">목록으로</a></p>`}
@@ -200,6 +216,14 @@ Object.entries(BOARDS).forEach(([k,b])=>{D[k]=async param=>{
  return searchBar(q,writeBtn)+(rows.length?T(b.cols,rows,{stack:1}):EMPTY(q?'찾는 글이 없어요.':b.empty))+pager(d,'#'+k)+MEMO('지금 정해 둔 방식',b.rule+' 바꾸고 싶으면 알려 주세요.');
 }});
 
+/* 로그인하면 처음 화면 맨 위에 역할에 맞는 바로가기를 보여 줘요 */
+function minePanel(m){const it=[];
+ it.push([`신청한 교육`,`${m.applications}건`,'#m4-1']);
+ it.push(m.next_class?[`다음 교육`,`${m.next_class.starts_on||'날짜 확인 필요'}`,'#m4-1',`${m.next_class.course_name} ${m.next_class.title}`]:[`수료`,`${m.completed}건`,'#m4-2']);
+ if(m.renewal_days_left!=null)it.push(['보수교육 기한',m.renewal_days_left<0?`${-m.renewal_days_left}일 지남`:`${m.renewal_days_left}일 남음`,'#m4-3',null,m.renewal_days_left<=90]);
+ if(m.teaching!=null){it.push(['맡은 반',`${m.teaching}개`,'#m4-5']);it.push(['답변 기다리는 질문',`${m.qna_waiting}개`,'#m3-2',null,m.qna_waiting>0])}
+ if(m.new_applications!=null){it.push(['새 신청',`${m.new_applications}건`,'/admin/edu/application/?todo=new',null,m.new_applications>0]);it.push(['입금 확인 대기',`${m.unpaid}건`,'/admin/edu/application/?todo=unpaid'])}
+ return `<section class="mine"><div class="in"><h2>${esc(ME.name)}님 <small>${esc(m.role_label)}</small></h2><ul>${it.map(([l,v,h,sub,warn])=>`<li><a href="${h}"><small>${esc(l)}</small><b class="${warn?'warn':''}">${esc(v)}</b>${sub?`<small>${esc(sub)}</small>`:''}</a></li>`).join('')}</ul></div></section>`}
 function writeForm(k,b){return `<form class="frm" data-form="post" data-board="${b.key}" data-back="${k}" novalidate><label>제목<input name="title" required maxlength="150"></label>${b.key==='jobs'?`<div class="two"><label>지역<input name="region" maxlength="40" placeholder="예: 부산 해운대"></label><label>마감일<input name="deadline" type="date"></label></div>`:''}<label>내용<textarea name="body" rows="10" required></textarea></label><button class="btn" type="submit">올리기</button><p class="msg" aria-live="polite"></p></form><p><a class="more" href="#${k}">목록으로</a></p>`}
 function searchBar(q,right){return `<form class="wbar" data-form="search"><input type="search" name="q" value="${esc(q)}" placeholder="제목이나 내용으로 찾기" aria-label="검색">${right||''}</form>`}
 function fileLink(f){return f?`<p class="file"><a class="more" href="${esc(f.url)}" target="_blank" rel="noopener">첨부파일: ${esc(f.name)}</a></p>`:''}
@@ -221,7 +245,7 @@ function say(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(tt);tt=se
 function frame(k,inner){
  if(EXTRA[k])return `<div class="deck"><div class="in"><h1>${EXTRA[k]}</h1><div class="bc"><a href="#home">처음</a><span>${EXTRA[k]}</span></div></div></div><div class="in body"><div class="cnt" style="${k==='sitemap'?'max-width:none':''}">${inner}</div></div>`;
  const r=R[k],s=M.find(m=>m[0]===r.m)[2];
- return `<div class="deck"><div class="in"><span class="sect">${r.mt}</span><h1>${r.t}</h1><div class="bc"><a href="#home">처음</a><span>${r.mt}</span><span>${r.t}</span></div></div></div><nav class="snav" aria-label="${r.mt}"><div class="in"><ul>${s.map(([sk,st])=>`<li><a href="#${sk}" class="${sk===k?'on':''}">${st}</a></li>`).join('')}</ul></div></nav><div class="in body"><div class="cnt">${inner}</div></div>`}
+ return `<div class="deck"><div class="in"><span class="sect">${r.mt}</span><h1>${r.t}</h1><div class="bc"><a href="#home">처음</a><span>${r.mt}</span><span>${r.t}</span></div></div></div><nav class="snav" aria-label="${r.mt}"><div class="in"><ul>${subs(s).map(([sk,st])=>`<li><a href="#${sk}" class="${sk===k?'on':''}">${st}</a></li>`).join('')}</ul></div></nav><div class="in body"><div class="cnt">${inner}</div></div>`}
 function route(){let [k,param]=location.hash.slice(1).split('/');k=k||'home';while(R[k]&&R[k].go)k=R[k].go;if(k!=='home'&&!R[k]&&!EXTRA[k])k='home';return [k,param?decodeURIComponent(param):'']}
 async function show(keepScroll){
  const [k,param]=route(),my=++seq;
@@ -237,8 +261,9 @@ async function show(keepScroll){
  const af=view.querySelector('form[data-form=apply]');if(af)syncApply(af);
  if(!keepScroll&&location.hash&&window.scrollTo)window.scrollTo(0,0)}
 function paintUser(){
+ paintMenus();
  const u=document.querySelector('.util .in');
- u.innerHTML=ME?`<span class="who">${esc(ME.name)}님</span><a href="#m4-1">마이페이지</a>${ME.is_staff?'<a href="/admin/">관리자 화면</a>':''}<a href="#" data-act="logout">로그아웃</a>`:`<a href="#login">로그인</a><a href="#join">회원가입</a><a href="#m4-1">마이페이지</a>`;
+ u.innerHTML=ME?`<span class="who">${esc(ME.name)}님${ME.role_label&&ME.role!=='student'?` <small class="role">${esc(ME.role_label)}</small>`:''}</span><a href="#m4-1">마이페이지</a>${can('teach')?'<a href="#m4-5">내 강의</a>':''}${can('admin')?'<a href="/admin/">관리자 화면</a>':''}<a href="#" data-act="logout">로그아웃</a>`:`<a href="#login">로그인</a><a href="#join">회원가입</a><a href="#m4-1">마이페이지</a>`;
  $('mnavacts').innerHTML=`<a class="ask" href="#m2-2">수강신청</a>`+(ME?`<a class="ask" style="background:var(--lane)" href="#m4-1">마이페이지</a>`:`<a class="ask" style="background:var(--lane)" href="#login">로그인</a>`)}
 
 /* ---------- 폼 보내기 ---------- */
@@ -246,7 +271,7 @@ const SUBMIT={
  async apply(f,v){const d=await api('applications',{method:'POST',body:{session:v.session,name:v.name,birth:v.birth,phone:v.phone,email:v.email,funding:v.funding,agree_privacy:v.agree_privacy}});const a=d.application;
   f.outerHTML=`<div class="done"><b>신청을 받았어요</b><p>신청번호 <strong class="num">${esc(a.number)}</strong></p><p>${esc(a.course_name)} ${esc(a.session_title)}${a.fee!=null?', 교육비 '+won(a.fee):''}</p><p>${ME?'마이페이지에서 진행 상황을 볼 수 있어요.':'비회원 신청이라 신청번호를 꼭 적어 두세요. 신청 확인·취소에서 신청번호, 이름, 휴대전화로 찾을 수 있어요.'}</p><p><a class="b1" href="${ME?'#m4-1':'#m2-3'}">${ME?'내 수강 내역 보기':'신청 확인하기'}</a></p></div>`},
  async lookup(f,v){const d=await api('applications/lookup',{method:'POST',body:v});LOOKUP=v;$('lookupres').innerHTML=appTable([d.application],true);return ''},
- async login(f,v){const d=await api('auth/login',{method:'POST',body:v});ME=d.user;paintUser();say(ME.name+'님, 반가워요.');go(sessionStorage.getItem('next')||'#m4-1')},
+ async login(f,v){const d=await api('auth/login',{method:'POST',body:v});ME=d.user;paintUser();say(ME.name+'님, 반가워요.');go(sessionStorage.getItem('next')||(ME.role==='instructor'?'#m4-5':'#m4-1'))},
  async join(f,v){const d=await api('auth/signup',{method:'POST',body:v});ME=d.user;paintUser();say('가입을 마쳤어요.');go(sessionStorage.getItem('next')||'#m4-1')},
  async profile(f,v){const d=await api('me/update',{method:'POST',body:v});ME=d.user;paintUser();return '저장했어요.'},
  async post(f,v){v.board=f.dataset.board;const d=await api('posts',{method:'POST',body:v});location.hash='#'+f.dataset.back+'/'+d.post.id},
@@ -271,6 +296,8 @@ document.addEventListener('click',async e=>{
   else if(a.dataset.act==='cancel'){if(!confirm(`신청번호 ${a.dataset.number} 신청을 취소할까요? 되돌릴 수 없어요.`))return;
    const inLookup=!!a.closest('#lookupres');const body=inLookup&&LOOKUP?{...LOOKUP,number:a.dataset.number}:{number:a.dataset.number};
    await api('applications/cancel',{method:'POST',body});say('신청을 취소했어요.');if(inLookup&&LOOKUP){const d=await api('applications/lookup',{method:'POST',body:LOOKUP});$('lookupres').innerHTML=appTable([d.application],true)}else show(true)}
+  else if(a.dataset.act==='complete'){if(!confirm(`${a.dataset.name}님을 수료로 바꿀까요? 수료증을 열 수 있게 돼요.`))return;
+   await api('teaching/students/'+encodeURIComponent(a.dataset.number)+'/complete',{method:'POST'});say(a.dataset.name+'님을 수료로 바꿨어요.');show(true)}
   else if(a.dataset.act==='delpost'){if(!confirm('이 글을 지울까요? 되돌릴 수 없어요.'))return;await api('posts/'+a.dataset.id+'/delete',{method:'POST'});say('글을 지웠어요.');location.hash='#'+a.dataset.back}
  }catch(err){say(err.message)}return}
  const t=e.target.closest('[data-tab]');if(t){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===t)));$('tabbody').innerHTML=tabList(t.dataset.tab);$('tabmore').href='#'+BOARD_OF[t.dataset.tab]}});

@@ -4,6 +4,7 @@ from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from accounts.roles import can
 from core.api import ApiError, api, body, ok, paginate, text
 
 from .models import Answer, Notice, Post
@@ -77,7 +78,7 @@ def posts(request):
     me = request.user
     return ok({
         "posts": [post_row(p) for p in items], **meta,
-        "can_write": me.is_authenticated and (board not in Post.STAFF_ONLY_BOARDS or me.is_staff),
+        "can_write": me.is_authenticated and (board not in Post.STAFF_ONLY_BOARDS or can(me, "post_files")),
     })
 
 
@@ -88,7 +89,7 @@ def create_post(request):
     board = data.get("board")
     if board not in dict(Post.BOARD_CHOICES):
         raise ApiError("게시판을 골라 주세요.")
-    if board in Post.STAFF_ONLY_BOARDS and not request.user.is_staff:
+    if board in Post.STAFF_ONLY_BOARDS and not can(request.user, "post_files"):
         raise ApiError("자료실은 관리자만 올릴 수 있어요.", status=403)
     p = Post(
         board=board, author=request.user,
@@ -117,22 +118,24 @@ def post(request, pk):
     return ok({"post": {
         **post_row(p), "body": p.body, "attachment": _file(p.attachment),
         "answers": [{"body": a.body, "date": _day(a.created_at)} for a in p.answers.all()],
-        "can_delete": me.is_authenticated and (p.author_id == me.id or me.is_staff),
-        "can_answer": me.is_authenticated and me.is_staff and p.board == Post.QNA,
+        "can_delete": me.is_authenticated and (p.author_id == me.id or can(me, "moderate")),
+        "can_answer": can(me, "answer_qna") and p.board == Post.QNA,
     }})
 
 
 @api(methods=("POST",), login=True)
 def delete_post(request, pk):
     p = get_object_or_404(Post, pk=pk)
-    if p.author_id != request.user.id and not request.user.is_staff:
+    if p.author_id != request.user.id and not can(request.user, "moderate"):
         raise ApiError("내가 쓴 글만 지울 수 있어요.", status=403)
     p.delete()
     return ok()
 
 
-@api(methods=("POST",), staff=True)
+@api(methods=("POST",), login=True)
 def answer(request, pk):
+    if not can(request.user, "answer_qna"):
+        raise ApiError("답변은 강사와 관리자만 쓸 수 있어요.", status=403)
     p = get_object_or_404(Post, pk=pk, board=Post.QNA)
     a = Answer.objects.create(post=p, author=request.user, body=text(body(request), "body", "답변", max_len=10000))
     return ok({"answer": {"body": a.body, "date": _day(a.created_at)}}, status=201)

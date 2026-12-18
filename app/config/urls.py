@@ -3,10 +3,6 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from django.views.static import serve
 
-admin.site.site_header = "한국수상레저안전연합회 관리자"
-admin.site.site_title = "연합회 관리자"
-admin.site.index_title = "관리 메뉴"
-
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include("core.urls")),

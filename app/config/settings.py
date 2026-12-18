@@ -35,7 +35,7 @@ ALLOWED_HOSTS += [h.strip() for h in env("EXTRA_ALLOWED_HOSTS", "").split(",") i
 CSRF_TRUSTED_ORIGINS = [f"{_public.scheme}://{_public.netloc}"]
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "core.admin_apps.KwlsfAdminConfig",  # 관리자 화면 (첫 화면과 메뉴 순서를 바꾼 판)
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -106,7 +106,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # 관리자 화면의 CSS, JS. 로드밸런서가 /api/* 를 app으로 보내므로 그 아래에 둬요.
 STATIC_URL = "/api/static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+# 이미지를 만들 때 /srv/static 에 모아 둬요 (코드 폴더 밖이라 내 컴퓨터에서 ./app 을 연결해도 가려지지 않아요)
+STATIC_ROOT = Path(env("STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 
 # 첨부파일
 UPLOAD_BUCKET = env("UPLOAD_BUCKET")

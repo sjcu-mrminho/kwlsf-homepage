@@ -227,3 +227,17 @@ tr.sum td{font-weight:700;color:var(--lane)}
 .frm textarea{min-height:120px;resize:vertical}
 .btn:disabled{opacity:.5;cursor:default}
 a.sbtn{display:inline-flex;align-items:center}
+
+/* 로그인한 회원의 처음 화면 바로가기 (역할마다 칸이 달라요) */
+.mine{background:var(--lane);color:#fff;padding:18px 0}
+.mine .in{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.mine h2{font-size:18px;white-space:nowrap}
+.mine h2 small{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:rgba(255,255,255,.16);font-size:13px;font-weight:500;vertical-align:2px}
+.mine ul{list-style:none;margin:0;padding:0;display:flex;gap:10px;flex-wrap:wrap;flex:1}
+.mine li a{display:flex;flex-direction:column;min-width:128px;padding:8px 14px;border-radius:8px;background:rgba(255,255,255,.08);line-height:1.35}
+.mine li a:hover{background:rgba(255,255,255,.16)}
+.mine li small{font-size:12.5px;color:#b9d3dc}
+.mine li b{font-size:19px}
+.mine li b.warn{color:var(--yellow)}
+.util .who .role{font-size:12px;padding:1px 7px;border-radius:99px;background:var(--water);color:var(--lane);margin-left:2px}
+@media(max-width:640px){.mine .in{gap:12px}.mine li a{min-width:calc(50% - 5px)}.mine li{flex:1 1 calc(50% - 5px)}}

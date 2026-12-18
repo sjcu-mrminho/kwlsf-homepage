@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import teaching, views
 
 urlpatterns = [
     path("courses", views.courses),
@@ -12,4 +12,8 @@ urlpatterns = [
     path("applications/cancel", views.cancel),
     path("certificates", views.certificates),
     path("certificates/<str:number>", views.certificate),
+    path("me/summary", teaching.summary),
+    path("teaching", teaching.teaching),
+    path("teaching/<int:pk>", teaching.teaching_session),
+    path("teaching/students/<str:number>/complete", teaching.complete_student),
 ]

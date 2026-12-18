@@ -63,8 +63,10 @@ class Session(models.Model):
     fee = models.PositiveIntegerField("교육비(원)", null=True, blank=True, help_text="비우면 '확인 필요'로 나와요")
     apply_start = models.DateTimeField("신청 시작", null=True, blank=True)
     apply_end = models.DateTimeField("신청 마감", null=True, blank=True)
+    instructors = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="teaching_sessions", verbose_name="강사",
+                                         help_text="이 반을 맡은 강사예요. 강사는 홈페이지 마이페이지의 '내 강의'에서 이 반 수강생을 봐요.")
     is_published = models.BooleanField("공개", default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField("만든 날", auto_now_add=True)
 
     objects = SessionQuerySet.as_manager()
 

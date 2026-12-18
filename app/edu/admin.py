@@ -1,83 +1,252 @@
 import csv
 
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 from django.http import HttpResponse
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
+
+from accounts.roles import INSTRUCTOR
 
 from .models import Application, Course, Session, Venue
 
 
+def badge(cls, text):
+    return format_html('<span class="kw-badge {}">{}</span>', cls, text)
+
+
+# ---------- 교육과정 ----------
 @admin.register(Course)
 class CourseAdmin(admin.ModelAdmin):
-    list_display = ("name", "summary", "hours", "fee_note", "order", "is_active")
+    list_display = ("name", "summary", "hours_text", "fee_text", "n_sessions", "order", "is_active")
+    list_display_links = ("name",)
     list_editable = ("order", "is_active")
-    prepopulated_fields = {"code": ("name",)}
+    search_fields = ("name", "summary")
+    fieldsets = (
+        (None, {"fields": ("name", "summary", "hours", "fee_note", "is_active", "order")}),
+        ("홈페이지 연결", {"fields": ("code", "page"), "classes": ("collapse",),
+                     "description": "주소와 화면을 잇는 값이에요. 보통은 바꾸지 않아요."}),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_n=Count("sessions"))
+
+    @admin.display(description="교육시간", ordering="hours")
+    def hours_text(self, obj):
+        return f"{obj.hours}시간" if obj.hours else "-"
+
+    @admin.display(description="교육비 안내")
+    def fee_text(self, obj):
+        return obj.fee_note or format_html('<span class="quiet">확인 필요</span>')
+
+    @admin.display(description="일정 수", ordering="_n")
+    def n_sessions(self, obj):
+        url = reverse("admin:edu_session_changelist") + f"?course__id__exact={obj.pk}"
+        return format_html('<a href="{}">{}개</a>', url, obj._n)
 
 
+# ---------- 교육장 ----------
 @admin.register(Venue)
 class VenueAdmin(admin.ModelAdmin):
-    list_display = ("name", "address", "is_active")
+    list_display = ("name", "address", "pool_info", "is_active")
+    list_editable = ("is_active",)
     search_fields = ("name", "address")
+
+
+# ---------- 교육일정(반) ----------
+class PhaseFilter(admin.SimpleListFilter):
+    title = "진행 단계"
+    parameter_name = "phase"
+
+    def lookups(self, request, model_admin):
+        return [("before", "시작 전"), ("now", "진행 중"), ("done", "끝남")]
+
+    def queryset(self, request, qs):
+        today = timezone.localdate()
+        if self.value() == "before":
+            return qs.filter(Q(starts_on__gt=today) | Q(starts_on__isnull=True))
+        if self.value() == "now":
+            return qs.filter(starts_on__lte=today).filter(Q(ends_on__gte=today) | Q(ends_on__isnull=True))
+        if self.value() == "done":
+            return qs.filter(ends_on__lt=today)
+        return qs
+
+
+class ApplicationInline(admin.TabularInline):
+    model = Application
+    fields = ("number", "name", "phone", "funding", "status", "payment_status")
+    readonly_fields = fields
+    extra = 0
+    max_num = 0
+    can_delete = False
+    show_change_link = True
+    verbose_name_plural = "이 반 신청자 (취소 포함)"
 
 
 @admin.register(Session)
 class SessionAdmin(admin.ModelAdmin):
-    list_display = ("course", "title", "starts_on", "ends_on", "venue", "capacity", "applied", "state", "is_published")
-    list_filter = ("course", "is_published", "venue")
-    search_fields = ("title", "course__name")
+    list_display = ("course", "title", "period", "venue", "teachers", "fill", "state", "is_published")
+    list_display_links = ("course", "title")
+    list_filter = (PhaseFilter, "course", "is_published", "venue", "instructors")
+    search_fields = ("title", "course__name", "instructors__profile__name")
+    list_select_related = ("course", "venue")
     autocomplete_fields = ("venue",)
+    filter_horizontal = ("instructors",)
+    ordering = ("-starts_on",)
+    inlines = [ApplicationInline]
     fieldsets = (
         (None, {"fields": ("course", "title", "is_published")}),
         ("일정과 장소", {"fields": ("starts_on", "ends_on", "schedule_note", "venue")}),
+        ("강사", {"fields": ("instructors",),
+                "description": "목록에는 역할이 강사나 관리자인 회원만 나와요. 회원 목록에서 역할을 바꿀 수 있어요."}),
         ("신청 받기", {"fields": ("apply_start", "apply_end", "capacity", "fee", "allow_national", "allow_general")}),
     )
 
-    @admin.display(description="신청 인원")
-    def applied(self, obj):
-        return obj.active_count()
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("instructors__profile").annotate(
+            _n=Count("applications", filter=~Q(applications__status=Application.CANCELLED)))
 
-    @admin.display(description="상태")
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "instructors":
+            from django.contrib.auth.models import User
+            kwargs["queryset"] = User.objects.filter(Q(profile__role=INSTRUCTOR) | Q(is_staff=True)).order_by("profile__name", "username")
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    @admin.display(description="기간", ordering="starts_on")
+    def period(self, obj):
+        if not obj.starts_on:
+            return "미정"
+        a = obj.starts_on.strftime("%Y-%m-%d")
+        return a if not obj.ends_on or obj.ends_on == obj.starts_on else f"{a} ~ {obj.ends_on:%m-%d}"
+
+    @admin.display(description="강사")
+    def teachers(self, obj):
+        names = [getattr(getattr(u, "profile", None), "name", "") or u.username for u in obj.instructors.all()]
+        return ", ".join(names) or format_html('<span class="quiet">미정</span>')
+
+    @admin.display(description="신청", ordering="_n")
+    def fill(self, obj):
+        url = reverse("admin:edu_application_changelist") + f"?session__id__exact={obj.pk}"
+        if obj.capacity:
+            pct = min(100, round(obj._n * 100 / obj.capacity))
+            return format_html('<a href="{}"><span class="kw-bar"><i style="width:{}%"></i></span>{} / {}</a>', url, pct, obj._n, obj.capacity)
+        return format_html('<a href="{}">{}명</a>', url, obj._n)
+
+    @admin.display(description="모집")
     def state(self, obj):
-        return obj.status()[1]
+        code, label = obj.status()
+        return badge(code, label)
 
 
-@admin.action(description="선택한 신청을 확정으로")
+# ---------- 수강신청 ----------
+class TodoFilter(admin.SimpleListFilter):
+    title = "처리할 일"
+    parameter_name = "todo"
+
+    def lookups(self, request, model_admin):
+        return [("new", "새 신청 (확정 전)"), ("unpaid", "입금 확인 대기"), ("complete", "수료 처리 대기")]
+
+    def queryset(self, request, qs):
+        today = timezone.localdate()
+        if self.value() == "new":
+            return qs.filter(status=Application.APPLIED)
+        if self.value() == "unpaid":
+            return qs.filter(payment_status="unpaid").exclude(status__in=(Application.CANCELLED, Application.COMPLETED))
+        if self.value() == "complete":
+            return qs.filter(status=Application.CONFIRMED, session__ends_on__lt=today)
+        return qs
+
+
+class MemberFilter(admin.SimpleListFilter):
+    title = "회원 여부"
+    parameter_name = "member"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "회원"), ("no", "비회원")]
+
+    def queryset(self, request, qs):
+        if self.value() == "yes":
+            return qs.filter(user__isnull=False)
+        if self.value() == "no":
+            return qs.filter(user__isnull=True)
+        return qs
+
+
+@admin.action(description="확정으로 바꾸기")
 def mark_confirmed(modeladmin, request, queryset):
     n = queryset.filter(status=Application.APPLIED).update(status=Application.CONFIRMED)
     messages.success(request, f"{n}건을 확정했어요.")
 
 
-@admin.action(description="선택한 신청을 수료로 (오늘 날짜)")
+@admin.action(description="입금 확인으로 바꾸기")
+def mark_paid(modeladmin, request, queryset):
+    n = queryset.exclude(status=Application.CANCELLED).update(payment_status="paid")
+    messages.success(request, f"{n}건을 입금 확인으로 바꿨어요.")
+
+
+@admin.action(description="수료로 바꾸기 (수료일은 오늘)")
 def mark_completed(modeladmin, request, queryset):
     n = queryset.exclude(status=Application.CANCELLED).update(status=Application.COMPLETED, completed_on=timezone.localdate())
     messages.success(request, f"{n}건을 수료로 바꿨어요.")
 
 
-@admin.action(description="선택한 신청을 입금 확인으로")
-def mark_paid(modeladmin, request, queryset):
-    n = queryset.update(payment_status="paid")
-    messages.success(request, f"{n}건을 입금 확인으로 바꿨어요.")
+@admin.action(description="취소로 바꾸기")
+def mark_cancelled(modeladmin, request, queryset):
+    n = queryset.exclude(status__in=(Application.CANCELLED, Application.COMPLETED)).update(
+        status=Application.CANCELLED, cancelled_at=timezone.now())
+    messages.success(request, f"{n}건을 취소했어요.")
 
 
-@admin.action(description="선택한 신청을 엑셀용 CSV로 내려받기")
+@admin.action(description="엑셀용 CSV로 내려받기")
 def export_csv(modeladmin, request, queryset):
     resp = HttpResponse(content_type="text/csv; charset=utf-8")
-    resp["Content-Disposition"] = 'attachment; filename="applications.csv"'
+    resp["Content-Disposition"] = f'attachment; filename="applications-{timezone.localdate():%Y%m%d}.csv"'
     resp.write("\ufeff")  # 엑셀에서 한글이 깨지지 않게
     w = csv.writer(resp)
-    w.writerow(["신청번호", "과정", "반", "이름", "생년월일", "휴대전화", "이메일", "지원 구분", "상태", "결제", "신청일"])
-    for a in queryset.select_related("session__course"):
+    w.writerow(["신청번호", "과정", "반", "이름", "생년월일", "휴대전화", "이메일", "지원 구분", "상태", "결제", "교육비", "수료일", "신청일", "회원 아이디"])
+    for a in queryset.select_related("session__course", "user"):
         w.writerow([a.number, a.session.course.name, a.session.title, a.name, a.birth, a.phone, a.email, a.funding,
-                    a.get_status_display(), a.get_payment_status_display(), timezone.localtime(a.created_at).strftime("%Y-%m-%d %H:%M")])
+                    a.get_status_display(), a.get_payment_status_display(), a.fee or "", a.completed_on or "",
+                    timezone.localtime(a.created_at).strftime("%Y-%m-%d %H:%M"), a.user.username if a.user else ""])
     return resp
 
 
 @admin.register(Application)
 class ApplicationAdmin(admin.ModelAdmin):
-    list_display = ("number", "name", "phone", "session", "funding", "status", "payment_status", "created_at")
-    list_filter = ("status", "payment_status", "funding", "session__course", "session")
-    search_fields = ("number", "name", "phone", "email")
-    readonly_fields = ("number", "agreed_privacy_at", "created_at", "cancelled_at")
-    autocomplete_fields = ("user",)
-    actions = [mark_confirmed, mark_paid, mark_completed, export_csv]
+    list_display = ("number", "name", "phone", "course_name", "session_title", "funding", "status_badge", "pay_badge", "created")
+    list_display_links = ("number", "name")
+    list_filter = (TodoFilter, "status", "payment_status", "funding", MemberFilter, "session__course", "session")
+    search_fields = ("number", "name", "phone", "email", "session__title")
+    list_select_related = ("session__course", "user")
+    list_per_page = 50
+    readonly_fields = ("number", "user", "agreed_privacy_at", "created_at", "cancelled_at")
+    autocomplete_fields = ()
+    actions = [mark_confirmed, mark_paid, mark_completed, mark_cancelled, export_csv]
     date_hierarchy = "created_at"
+    fieldsets = (
+        ("처리 상태", {"fields": ("status", "payment_status", "fee", "completed_on", "admin_note")}),
+        ("신청한 반", {"fields": ("number", "session", "funding")}),
+        ("신청자", {"fields": ("name", "birth", "phone", "email", "user")}),
+        ("기록", {"fields": ("agreed_privacy_at", "created_at", "cancelled_at"), "classes": ("collapse",)}),
+    )
+
+    @admin.display(description="과정", ordering="session__course__order")
+    def course_name(self, obj):
+        return obj.session.course.name
+
+    @admin.display(description="반", ordering="session__title")
+    def session_title(self, obj):
+        return obj.session.title
+
+    @admin.display(description="상태", ordering="status")
+    def status_badge(self, obj):
+        return badge(f"st-{obj.status}", obj.get_status_display())
+
+    @admin.display(description="결제", ordering="payment_status")
+    def pay_badge(self, obj):
+        return badge(f"pay-{obj.payment_status}", obj.get_payment_status_display())
+
+    @admin.display(description="신청일", ordering="created_at")
+    def created(self, obj):
+        return timezone.localtime(obj.created_at).strftime("%m-%d %H:%M")

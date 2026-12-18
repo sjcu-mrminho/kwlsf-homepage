@@ -34,6 +34,15 @@ docker compose exec app python manage.py createsuperuser
 docker compose exec app python manage.py seed_sample
 ```
 
+### 새 코드를 받았을 때
+
+```
+git pull
+docker compose up --build
+```
+
+`--build` 를 붙여야 관리자 화면 CSS와 새 DB 변경이 들어가요. DB에 있던 데이터는 그대로 남아요.
+
 ### 자주 쓰는 명령
 
 | 하고 싶은 일 | 명령 |
