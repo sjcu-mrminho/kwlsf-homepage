@@ -15,6 +15,14 @@ const SITE='한국수상레저안전연합회';
 const R={};M.forEach(([mk,mt,s])=>{s.forEach(([k,t])=>R[k]={t,m:mk,mt});R[mk]={go:s[0][0]}});
 const $=id=>document.getElementById(id);
 $('gnb').innerHTML=M.map(([k,t,s])=>`<li data-m="${k}"><a href="#${s[0][0]}">${t}</a><ul>${s.map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></li>`).join('');
+// 전체 메뉴 열고 닫기: 위 메뉴에 들어오면 열고, 머리글을 벗어나면 닫아요
+(()=>{const hd=document.querySelector('.hd'),g=$('gnb');if(!hd||!g)return;
+ const open=()=>{if(hd.classList.contains('mega'))return;hd.classList.add('mega');hd.style.setProperty('--megah',Math.max(...[...g.querySelectorAll('ul')].map(u=>u.offsetHeight))+'px')};
+ const close=()=>hd.classList.remove('mega');
+ g.addEventListener('mouseenter',open);hd.addEventListener('mouseleave',close);
+ g.addEventListener('focusin',open);hd.addEventListener('focusout',e=>{if(!hd.contains(e.relatedTarget))close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&hd.classList.contains('mega')){close();document.activeElement?.blur?.()}});
+ window.addEventListener('hashchange',close);})();
 $('mnav').innerHTML=M.map(([k,t,s])=>`<details><summary>${t}</summary><ul>${s.map(([sk,st])=>`<li><a href="#${sk}">${st}</a></li>`).join('')}</ul></details>`).join('')+`<p style="margin:14px 0 0;display:flex;gap:8px;flex-wrap:wrap" id="mnavacts"></p>`;
 
 /* ---------- 작은 도구 ---------- */

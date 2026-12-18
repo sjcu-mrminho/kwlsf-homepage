@@ -20,14 +20,18 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.25;margin:0}
 .logo b{display:block;font-weight:700;font-size:16px;color:var(--lane)}
 .logo small{display:block;font-size:12px;color:var(--mute)}
 .gnb{display:flex;gap:2px;margin:0 0 0 auto;padding:0;list-style:none}
-.gnb>li{position:relative}
-.gnb>li>a{display:flex;align-items:center;min-height:72px;padding:0 14px;font-weight:500;white-space:nowrap;border-bottom:4px solid transparent}
+.gnb>li{position:relative;width:124px}
+.gnb>li>a{display:flex;align-items:center;justify-content:center;min-height:72px;padding:0 8px;font-weight:500;white-space:nowrap;border-bottom:4px solid transparent}
 .gnb>li:hover>a,.gnb>li:focus-within>a{color:var(--lane);border-bottom-color:var(--water2)}
 .gnb>li.on>a{color:var(--lane);font-weight:700;border-bottom-color:var(--red)}
-.gnb ul{display:none;position:absolute;top:100%;left:0;min-width:220px;list-style:none;margin:0;padding:8px 0;background:#fff;border:1px solid var(--rule);border-top:4px solid var(--lane);box-shadow:0 14px 24px rgba(19,49,74,.12)}
-.gnb>li:hover ul,.gnb>li:focus-within ul{display:block}
-.gnb ul a{display:block;padding:8px 18px}
-.gnb ul a:hover{background:var(--deck);color:var(--red)}
+/* 전체 메뉴: 위 메뉴에 마우스를 올리면 모든 하위 메뉴가 각 메뉴 아래에 한 번에 펼쳐져요 */
+.gnb ul{display:none;position:absolute;top:calc(100% + 1px);left:0;right:0;list-style:none;margin:0;padding:14px 4px 18px;z-index:1}
+.hd.mega .gnb ul{display:block}
+.gnb>li:hover ul,.gnb>li:focus-within ul{background:var(--deck)}
+.gnb ul a{display:block;padding:7px 6px;text-align:center;font-size:15px;line-height:1.4;word-break:keep-all;border-radius:4px}
+.gnb ul a:hover,.gnb ul a:focus-visible{color:var(--red);background:#fff}
+.hd::after{content:"";display:none;position:absolute;left:0;right:0;top:calc(100% + 1px);height:var(--megah,0px);background:#fff;border-bottom:4px solid var(--lane);box-shadow:0 14px 24px rgba(19,49,74,.12)}
+.hd.mega::after{display:block}
 .ask{flex:none;display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:21px;background:var(--red);color:#fff;font-weight:700;font-size:15px}
 .ask:hover{background:var(--lane)}
 .burger{display:none;margin-left:auto;width:48px;height:48px;border:0;background:none;color:var(--lane);cursor:pointer;flex:none}
@@ -43,7 +47,7 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.25;margin:0}
 .mnav details[open] summary::after{content:"−"}
 .mnav ul{list-style:none;margin:0;padding:0 0 10px 6px}
 .mnav a{display:block;padding:8px 0}
-@media(max-width:1000px){.gnb,.hd .ask{display:none}.burger{display:block}}
+@media(max-width:1100px){.gnb,.hd .ask{display:none}.burger{display:block}.hd.mega::after{display:none}}
 @media(max-width:420px){.logo b{font-size:15px}.logo small{display:none}.mark{width:34px;height:34px}}
 
 .sec{padding-block:clamp(40px,6vw,72px)}
