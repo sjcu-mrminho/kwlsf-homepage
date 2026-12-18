@@ -29,7 +29,8 @@ class ApiTest(TestCase):
 
     def test_courses_seeded(self):
         names = [c["name"] for c in self.client.get("/api/courses").json()["courses"]]
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 5)
+        self.assertNotIn("인명구조요원", names)
         self.assertEqual(names[:2], ["수상구조사 1급 사전교육", "수상구조사 2급 사전교육"])
 
     def test_apply_capacity_duplicate_and_cancel(self):
