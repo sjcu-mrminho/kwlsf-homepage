@@ -1,6 +1,7 @@
 import secrets
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -59,7 +60,9 @@ class Session(models.Model):
     ends_on = models.DateField("교육 종료일", null=True, blank=True)
     schedule_note = models.CharField("요일과 시간", max_length=120, blank=True)
     venue = models.ForeignKey(Venue, on_delete=models.SET_NULL, null=True, blank=True, related_name="sessions", verbose_name="교육장")
-    capacity = models.PositiveIntegerField("정원", null=True, blank=True, help_text="비우면 정원 제한 없음")
+    # 예전에 비워 둔 반이 있을 수 있어 DB는 빈 값을 허용하지만, 관리자 화면에서는 꼭 넣어야 해요
+    capacity = models.PositiveIntegerField("정원", null=True, blank=False, validators=[MinValueValidator(1)],
+                                           help_text="꼭 넣어 주세요. 1명 이상이에요.")
     fee = models.PositiveIntegerField("교육비(원)", null=True, blank=True, help_text="비우면 '확인 필요'로 나와요")
     apply_start = models.DateTimeField("신청 시작", null=True, blank=True)
     apply_end = models.DateTimeField("신청 마감", null=True, blank=True)

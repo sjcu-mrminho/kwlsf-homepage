@@ -190,7 +190,7 @@ class SaveCheckTest(TestCase):
         d = {"course": c.id, "title": "주말반", "is_published": "on",
              "starts_on": "2026-12-01", "ends_on": "2026-12-06", "schedule_note": "",
              "apply_start_0": "", "apply_start_1": "", "apply_end_0": "", "apply_end_1": "",
-             "capacity": "", "fee": "", "allow_national": "on", "allow_general": "on",
+             "capacity": "20", "fee": "", "allow_national": "on", "allow_general": "on",
              "applications-TOTAL_FORMS": "0", "applications-INITIAL_FORMS": "0",
              "applications-MIN_NUM_FORMS": "0", "applications-MAX_NUM_FORMS": "0",
              "days-TOTAL_FORMS": "0", "days-INITIAL_FORMS": "0",
@@ -385,3 +385,17 @@ class FinalCheckTest(TestCase):
         self.assertEqual(josa("강사", "으로"), "강사로")
         self.assertEqual(josa("관리자", "으로"), "관리자로")
         self.assertEqual(josa("강습생", "으로"), "강습생으로")
+
+
+class CapacityRequiredTest(SaveCheckTest):
+    test_asks_before_saving_hidden_or_closed = None
+
+    def test_blank_capacity_refused(self):
+        self.client.force_login(User.objects.create_superuser("boss", "b@example.com", "x" * 12))
+        today = timezone.localdate()
+        dates = dict(starts_on=str(today + timedelta(days=20)), ends_on=str(today + timedelta(days=26)))
+        for bad in ("", "0"):
+            r = self.post(capacity=bad, **dates)
+            self.assertEqual(r.status_code, 200, bad)
+        self.assertFalse(Session.objects.filter(title="주말반").exists())
+        self.assertEqual(self.post(capacity="12", **dates).status_code, 302)
