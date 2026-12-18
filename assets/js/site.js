@@ -293,7 +293,7 @@ async function courseSessions(k,my){try{
 function paintUser(){
  paintMenus();
  const u=document.querySelector('.util .in');
- u.innerHTML=ME?`<span class="who">${esc(ME.name)}님${ME.role_label&&ME.role!=='student'?` <small class="role">${esc(ME.role_label)}</small>`:''}</span><a href="#m4-1">마이페이지</a>${can('teach')?'<a href="#m4-5">내 강의</a>':''}${can('admin')?'<a href="/admin/">관리자 화면</a>':''}<a href="#" data-act="logout">로그아웃</a>`:`<a href="#login">로그인</a><a href="#join">회원가입</a><a href="#m4-1">마이페이지</a>`;
+ u.innerHTML=ME?`<span class="who">${esc(ME.name)}님${ME.role_label&&ME.role!=='student'?` <small class="role">${esc(ME.role_label)}</small>`:''}</span>${can('teach')?'<a href="#m4-5">내 강의</a>':''}${can('admin')?'<a href="/admin/">관리자 화면</a>':''}<a href="#" data-act="logout">로그아웃</a>`:`<a href="#login">로그인</a><a href="#join">회원가입</a>`;
  $('mnavacts').innerHTML=`<a class="ask" href="#m2-2">수강신청</a>`+(ME?`<a class="ask" style="background:var(--lane)" href="#m4-1">마이페이지</a>`+(can('teach')?`<a class="ask" style="background:var(--lane)" href="#m4-5">내 강의</a>`:''):`<a class="ask" style="background:var(--lane)" href="#login">로그인</a>`)}
 
 /* ---------- 폼 보내기 ---------- */
