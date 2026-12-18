@@ -228,22 +228,68 @@ class SessionDayTest(SaveCheckTest):
         self.client.force_login(boss)
         today = timezone.localdate()
         sat = today + timedelta(days=(5 - today.weekday()) % 7 + 14)
-        r = self.post(title="채우기 반", starts_on=str(sat + timedelta(days=1)), ends_on="", fill_days="on")
+        l2 = str(Course.objects.get(code="lifeguard2").id)
+        r = self.post(title="채우기 반", course=l2, starts_on=str(sat + timedelta(days=1)), ends_on="", fill_days="on")
         self.assertContains(r, "토요일일 때만")
-        r = self.post(title="채우기 반", starts_on=str(sat), ends_on="", fill_days="on")
+        r = self.post(title="채우기 반", course=l2, starts_on=str(sat), ends_on="", fill_days="on")
         self.assertEqual(r.status_code, 302)
         s = Session.objects.get(title="채우기 반")
         days = list(s.days.all())
         self.assertEqual([d.date.weekday() for d in days], [5, 6, 4, 5, 6])
         self.assertEqual(s.ends_on, sat + timedelta(days=8))
-        self.assertEqual([d.kind for d in days].count("theory"), 1)
+        self.assertEqual([d.kind for d in days], ["theory", "practice", "practice", "practice", "theory"])
         self.assertEqual((days[-1].kind, days[-1].topic), ("theory", "심폐소생술"))
-        api = self.client.get("/api/sessions?course=lifeguard1").json()["sessions"]
+        api = self.client.get("/api/sessions?course=lifeguard2").json()["sessions"]
         got = next(x for x in api if x["id"] == s.id)["days"]
         self.assertEqual(got[-1]["kind_label"], "이론")
         self.assertEqual(got[0]["weekday"], "토")
-        self.assertContains(self.client.get("/admin/edu/session/"), "이론 1일, 실습 4일")
+        self.assertContains(self.client.get("/admin/edu/session/"), "이론 2일, 실습 3일")
         # 기간 밖 날짜는 막아요
         r = self.post(title="밖 반", starts_on=str(sat), ends_on=str(sat + timedelta(days=1)),
                       **{"days-TOTAL_FORMS": "1", "days-0-date": str(sat + timedelta(days=5)), "days-0-kind": "theory"})
         self.assertContains(r, "사이 날짜가 아니에요")
+
+        # 1급은 다섯 날 채우기를 쓸 수 없고, 이전 반을 복사해요
+        r = self.post(title="1급 반", starts_on=str(sat), ends_on="", fill_days="on")
+        self.assertContains(r, "1급은 정해진 틀이 없어요")
+        nxt = sat + timedelta(days=30)
+        r = self.post(title="1급 반", starts_on=str(nxt), ends_on="", copy_from=str(s.id))
+        self.assertEqual(r.status_code, 302)
+        c = Session.objects.get(title="1급 반")
+        self.assertEqual([d.date - nxt for d in c.days.all()], [d.date - sat for d in days])
+        self.assertEqual(c.ends_on, nxt + timedelta(days=8))
+        self.assertEqual([d.kind for d in c.days.all()], [d.kind for d in days])
+
+
+class CommentTest(TestCase):
+    def test_review_comments(self):
+        from accounts.roles import INSTRUCTOR, set_role
+        from community.models import Answer, Post
+        a = User.objects.create_user("writer1", "w@example.com", "x" * 12)
+        b = User.objects.create_user("reader1", "r@example.com", "x" * 12)
+        from accounts.models import Profile
+        for u, n in ((a, "김바다"), (b, "이파도")):
+            Profile.objects.create(user=u, name=n, phone="010-0000-0000")
+        p = Post.objects.create(board=Post.REVIEW, title="합격했어요", body="후기", author=a, author_name="김바다")
+        q = Post.objects.create(board=Post.QNA, title="질문", body="?", author=a, author_name="김바다")
+        r = self.client.post(f"/api/posts/{p.id}/comments", {"body": "축하해요"}, content_type="application/json")
+        self.assertEqual(r.status_code, 401)
+        self.client.force_login(b)
+        d = self.client.get(f"/api/posts/{p.id}").json()["post"]
+        self.assertTrue(d["can_comment"])
+        r = self.client.post(f"/api/posts/{p.id}/comments", {"body": "축하해요"}, content_type="application/json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["comment"]["who"], "이*도")
+        self.assertEqual(self.client.post(f"/api/posts/{q.id}/comments", {"body": "x"},
+                                          content_type="application/json").status_code, 400)
+        rows = self.client.get("/api/posts?board=review").json()["posts"]
+        self.assertEqual(next(x for x in rows if x["id"] == p.id)["comments"], 1)
+        # 관리자 화면에서 단 댓글도 홈페이지에 나와요
+        boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        Answer.objects.create(post=p, author=boss, body="연합회 축하")
+        got = self.client.get(f"/api/posts/{p.id}").json()["post"]["answers"]
+        self.assertEqual([(x["who"], x["body"]) for x in got], [("이*도", "축하해요"), ("연합회", "연합회 축하")])
+        self.assertEqual([x["can_delete"] for x in got], [True, False])
+        self.assertEqual(self.client.post(f"/api/answers/{got[1]['id']}/delete").status_code, 403)
+        self.assertEqual(self.client.post(f"/api/answers/{got[0]['id']}/delete").status_code, 200)
+        self.assertEqual(Answer.objects.filter(post=p).count(), 1)

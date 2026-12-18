@@ -59,12 +59,22 @@ class Post(models.Model):
 
 
 class Answer(models.Model):
-    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="answers", verbose_name="질문")
-    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, verbose_name="답변한 사람")
-    body = models.TextField("답변")
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="answers", verbose_name="글")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, verbose_name="쓴 사람")
+    body = models.TextField("내용")
     created_at = models.DateTimeField("작성일", auto_now_add=True)
 
     class Meta:
-        verbose_name = "답변"
-        verbose_name_plural = "답변"
+        verbose_name = "답변·댓글"
+        verbose_name_plural = "답변·댓글"
         ordering = ["created_at"]
+
+    def who(self):
+        """화면에 보일 이름. 강사·관리자는 '연합회', 회원은 가운데를 가린 이름."""
+        from accounts.roles import STUDENT, role_of
+        u = self.author
+        if u is None or role_of(u) != STUDENT:
+            return "연합회"
+        prof = getattr(u, "profile", None)
+        n = (prof.name if prof else "") or u.username
+        return n if len(n) <= 1 else (n[0] + "*" if len(n) == 2 else n[0] + "*" * (len(n) - 2) + n[-1])

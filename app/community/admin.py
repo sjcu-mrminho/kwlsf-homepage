@@ -28,8 +28,8 @@ class AnswerInline(admin.StackedInline):
     extra = 1
     fields = ("body", "author", "created_at")
     readonly_fields = ("author", "created_at")
-    verbose_name = "답변"
-    verbose_name_plural = "답변"
+    verbose_name = "답변·댓글"
+    verbose_name_plural = "답변·댓글 (질문에는 답변, 후기와 구인에는 댓글로 홈페이지에 나와요)"
 
 
 class AnsweredFilter(admin.SimpleListFilter):

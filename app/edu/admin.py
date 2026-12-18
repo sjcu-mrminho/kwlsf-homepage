@@ -117,9 +117,23 @@ class SessionForm(forms.ModelForm):
         label="위 내용을 확인했어요. 이대로 저장할게요", required=False, widget=forms.HiddenInput)
     fill_days = forms.BooleanField(
         label="토·일·금·토·일 다섯 날 채우기", required=False,
-        help_text="교육 시작일(토요일)부터 토, 일, 금, 토, 일을 날짜별 일정에 넣어요. 마지막 일요일은 이론(심폐소생술), "
-                  "나머지는 수영장 실습으로 넣으니 다르면 아래 표에서 고쳐 주세요. 교육 종료일도 마지막 날로 맞춰요. "
-                  "날짜별 일정이 이미 있으면 넣지 않아요.")
+        help_text="2급처럼 토, 일, 금, 토, 일로 하는 반에 써요. 교육 시작일(토요일)부터 다섯 날을 날짜별 일정에 넣고, "
+                  "첫 토요일과 마지막 일요일(심폐소생술)은 이론, 나머지 세 날은 수영장 실습으로 넣어요. "
+                  "반마다 다르면 아래 표에서 구분만 바꿔 주세요. 교육 종료일도 마지막 날로 맞춰요. "
+                  "날짜별 일정이 이미 있으면 넣지 않아요. 1급은 정해진 틀이 없어서 쓸 수 없어요.")
+    copy_from = forms.ModelChoiceField(
+        label="이전 반 일정 복사", required=False, queryset=Session.objects.none(),
+        help_text="고른 반의 날짜별 일정(구분, 내용, 시각, 장소)을 이 반 교육 시작일에 맞춰 옮겨 넣어요. "
+                  "날짜는 요일 간격 그대로 밀려요. 날짜별 일정이 이미 있으면 넣지 않아요.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Session.objects.filter(days__isnull=False).distinct().select_related("course").order_by("-starts_on")
+        if self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        self.fields["copy_from"].queryset = qs
+        self.fields["copy_from"].label_from_instance = (
+            lambda o: f"{o.course.name} {o.title} ({o.starts_on or '날짜 미정'})")
 
     class Meta:
         model = Session
@@ -133,12 +147,25 @@ class SessionForm(forms.ModelForm):
             self.add_error("ends_on", "교육 종료일이 시작일보다 빨라요.")
         if a0 and a1 and a1 <= a0:
             self.add_error("apply_end", "신청 마감이 신청 시작보다 빨라요.")
-        if data.get("fill_days"):
+        has_days = bool(self.instance.pk and self.instance.days.exists())
+        if data.get("fill_days") and data.get("copy_from"):
+            self.add_error("copy_from", "다섯 날 채우기와 이전 반 복사 중 하나만 골라 주세요.")
+        elif data.get("copy_from"):
+            src = data["copy_from"]
+            first = src.days.order_by("date").first()
+            if not s:
+                self.add_error("copy_from", "교육 시작일을 먼저 넣어 주세요.")
+            elif first and not has_days:
+                last = src.days.order_by("-date").first()
+                data["ends_on"] = e = s + (last.date - first.date)
+        if data.get("fill_days") and data.get("course") and data["course"].code == "lifeguard1":
+            self.add_error("fill_days", "1급은 정해진 틀이 없어요. 아래 표에 날짜를 하나씩 넣거나 '이전 반 일정 복사'를 써 주세요.")
+        elif data.get("fill_days") and not data.get("copy_from"):
             if not s:
                 self.add_error("fill_days", "교육 시작일(토요일)을 먼저 넣어 주세요.")
             elif s.weekday() != 5:
                 self.add_error("fill_days", "교육 시작일이 토요일일 때만 채울 수 있어요.")
-            else:
+            elif not has_days:
                 data["ends_on"] = e = s + timedelta(days=8)
         if self.errors or data.get("confirm_save"):
             return data
@@ -193,7 +220,7 @@ class SessionAdmin(admin.ModelAdmin):
     inlines = [SessionDayInline, ApplicationInline]
     fieldsets = (
         (None, {"fields": ("course", "title", "is_published", "confirm_save")}),
-        ("일정과 장소", {"fields": ("starts_on", "ends_on", "fill_days", "schedule_note", "venue"),
+        ("일정과 장소", {"fields": ("starts_on", "ends_on", "fill_days", "copy_from", "schedule_note", "venue"),
                     "description": "이론 날과 수영장 실습 날은 아래 '날짜별 일정' 표에 적어요."}),
         ("강사", {"fields": ("instructors",),
                 "description": "목록에는 역할이 강사나 관리자인 회원만 나와요. 회원 목록에서 역할을 바꿀 수 있어요."}),
@@ -260,12 +287,24 @@ class SessionAdmin(admin.ModelAdmin):
         s = form.instance
         if form.cleaned_data.get("fill_days") and not s.days.exists():
             gaps = [0, 1, 6, 7, 8]
+            theory = {0: "", 4: "심폐소생술"}
             SessionDay.objects.bulk_create([
                 SessionDay(session=s, date=s.starts_on + timedelta(days=g),
-                           kind=SessionDay.THEORY if i == len(gaps) - 1 else SessionDay.PRACTICE,
-                           topic="심폐소생술" if i == len(gaps) - 1 else "")
+                           kind=SessionDay.THEORY if i in theory else SessionDay.PRACTICE,
+                           topic=theory.get(i, ""))
                 for i, g in enumerate(gaps)])
-            messages.info(request, "날짜별 일정 다섯 날을 채웠어요. 마지막 일요일만 이론(심폐소생술)이에요. 다른 날도 이론이면 고쳐 주세요.")
+            messages.info(request, "날짜별 일정 다섯 날을 채웠어요. 첫 토요일과 마지막 일요일(심폐소생술)은 이론, "
+                                   "나머지는 수영장 실습이에요. 이번 반이 다르면 아래 표에서 구분을 바꿔 주세요.")
+        src = form.cleaned_data.get("copy_from")
+        if src and not s.days.exists() and s.starts_on:
+            src_days = list(src.days.order_by("date", "start_time"))
+            if src_days:
+                base = src_days[0].date
+                SessionDay.objects.bulk_create([
+                    SessionDay(session=s, date=s.starts_on + (d.date - base), kind=d.kind, topic=d.topic,
+                               start_time=d.start_time, end_time=d.end_time, venue=d.venue)
+                    for d in src_days])
+                messages.info(request, f"'{src}' 반의 날짜별 일정 {len(src_days)}일을 옮겨 넣었어요. 날짜와 구분을 한 번 확인해 주세요.")
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

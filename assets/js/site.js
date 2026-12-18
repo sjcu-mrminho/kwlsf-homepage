@@ -38,6 +38,7 @@ const RT=a=>`<ol class="route">${a.map(([b,s])=>`<li><b>${b}</b><ul>${s.map(x=>`
 const EMPTY=t=>`<div class="empty">${t}</div>`;
 const won=n=>n==null?'확인 필요':n===0?'무료':Number(n).toLocaleString('ko-KR')+'원';
 const period=(a,b)=>a?(b&&b!==a?`${a} ~ ${b}`:a):'';
+function ansItem(a,label){return `<div class="ans"><p class="meta">${esc(label||a.who)} · ${esc(a.date)}${a.can_delete?` <button class="sbtn" data-act="delans" data-id="${a.id}">지우기</button>`:''}</p><div class="pre">${esc(a.body)}</div></div>`}
 function dayList(days){if(!days||!days.length)return '';
  return `<ul class="days">${days.map(d=>`<li><b>${esc(d.date.slice(5).replace('-','/'))} (${esc(d.weekday)})</b>${tag(d.kind_label,d.kind==='theory'?'th':'pool')}${d.topic?`<span>${esc(d.topic)}</span>`:''}${d.time?`<small>${esc(d.time)}</small>`:''}${d.venue?`<small>${esc(d.venue)}</small>`:''}</li>`).join('')}</ul>`}
 function daySum(days){if(!days||!days.length)return '';const th=days.filter(d=>d.kind==='theory').length;
@@ -80,7 +81,7 @@ privacy:()=>EMPTY('개인정보처리방침 전문이 들어갈 자리예요.')
 
 /* ---------- 데이터를 불러오는 화면 ---------- */
 const BOARDS={'m3-1':{key:'review',write:'후기 쓰기',cols:['제목','글쓴이','날짜'],empty:'아직 올라온 후기가 없어요.',
-  rule:'로그인한 회원 누구나 쓸 수 있고 바로 보여요. 관리자는 관리자 화면에서 글을 숨길 수 있어요.'},
+  rule:'로그인한 회원 누구나 글과 댓글을 쓸 수 있고 바로 보여요. 관리자는 관리자 화면에서 글을 숨기거나 댓글을 지울 수 있어요.'},
  'm3-2':{key:'qna',write:'질문하기',cols:['제목','답변','날짜'],empty:'아직 올라온 질문이 없어요.',
   rule:'로그인한 회원 누구나 질문할 수 있어요. 답변은 연합회 직원과 강사(관리자 계정)만 달 수 있어요.'},
  'm3-3':{key:'jobs',write:'구인 글 올리기',cols:['제목','지역','마감'],empty:'아직 올라온 구인 소식이 없어요.',
@@ -207,12 +208,13 @@ Object.entries(BOARDS).forEach(([k,b])=>{D[k]=async param=>{
  if(param==='write'){if(!ME)return needLogin();return writeForm(k,b)}
  if(param){const {post:p}=await api('posts/'+encodeURIComponent(param));
   return `<article class="post"><h2>${esc(p.title)}</h2><p class="meta">${esc(p.author)} · ${esc(p.date)} · 조회 ${p.views}${p.region?' · '+esc(p.region):''}${p.deadline?' · 마감 '+esc(p.deadline):''}</p><div class="pre">${esc(p.body)}</div>${fileLink(p.attachment)}</article>`+
-  (b.key==='qna'?`<section class="answers"><h3>답변</h3>${p.answers.length?p.answers.map(a=>`<div class="ans"><p class="meta">연합회 답변 · ${esc(a.date)}</p><div class="pre">${esc(a.body)}</div></div>`).join(''):'<p class="hint">아직 답변이 없어요.</p>'}${p.can_answer?`<form class="frm" data-form="answer" data-id="${p.id}"><label>답변 쓰기<textarea name="body" rows="5" required></textarea></label><button class="btn" type="submit">답변 올리기</button><p class="msg" aria-live="polite"></p></form>`:''}</section>`:'')+
+  (b.key==='qna'?`<section class="answers"><h3>답변</h3>${p.answers.length?p.answers.map(a=>ansItem(a,'연합회 답변')).join(''):'<p class="hint">아직 답변이 없어요.</p>'}${p.can_answer?`<form class="frm" data-form="answer" data-id="${p.id}"><label>답변 쓰기<textarea name="body" rows="5" required></textarea></label><button class="btn" type="submit">답변 올리기</button><p class="msg" aria-live="polite"></p></form>`:''}</section>`:'')+
+  (p.comments_open?`<section class="answers"><h3>댓글 ${p.answers.length}</h3>${p.answers.map(a=>ansItem(a)).join('')||'<p class="hint">아직 댓글이 없어요.</p>'}${p.can_comment?`<form class="frm" data-form="comment" data-id="${p.id}"><label>댓글 쓰기<textarea name="body" rows="3" maxlength="2000" required></textarea></label><button class="btn" type="submit">댓글 올리기</button><p class="msg" aria-live="polite"></p></form>`:ME?'':`<p class="hint">댓글은 <a class="more" href="#login">로그인</a>하면 달 수 있어요.</p>`}</section>`:'')+
   `<p class="acts2"><a class="more" href="#${k}">목록으로</a>${p.can_delete?`<button class="sbtn" data-act="delpost" data-id="${p.id}" data-back="${k}">글 지우기</button>`:''}</p>`}
  const q=LISTQ.q||'',page=LISTQ.page||1;
  const d=await api(`posts?board=${b.key}&page=${page}&q=${encodeURIComponent(q)}`);
  const writeBtn=b.key==='files'?(d.can_write?`<a class="sbtn" href="/admin/community/post/add/">${b.write}</a>`:''):`<a class="sbtn" href="#${k}/write">${b.write}</a>`;
- const rows=d.posts.map(p=>{const t=`<a href="#${k}/${p.id}">${esc(p.title)}</a>`;
+ const rows=d.posts.map(p=>{const t=`<a href="#${k}/${p.id}">${esc(p.title)}</a>`+(p.comments?` <small class="ccount">댓글 ${p.comments}</small>`:'');
   if(b.key==='qna')return [t,p.answered?tag('답변 완료','ok'):tag('답변 대기'),esc(p.date)];
   if(b.key==='jobs')return [t,esc(p.region||''),esc(p.deadline||'')];
   if(b.key==='files')return [t,esc(p.kind||''),esc(p.date)];
@@ -295,6 +297,7 @@ const SUBMIT={
  async profile(f,v){const d=await api('me/update',{method:'POST',body:v});ME=d.user;paintUser();return '저장했어요.'},
  async post(f,v){v.board=f.dataset.board;const d=await api('posts',{method:'POST',body:v});location.hash='#'+f.dataset.back+'/'+d.post.id},
  async answer(f,v){await api('posts/'+f.dataset.id+'/answers',{method:'POST',body:v});show(true)},
+ async comment(f,v){if(!v.body)throw new Error('댓글 내용을 적어 주세요.');await api('posts/'+f.dataset.id+'/comments',{method:'POST',body:v});show(true)},
  async search(f,v){LISTQ={q:v.q,page:1};show(true)}
 };
 let LOOKUP=null;
@@ -317,6 +320,7 @@ document.addEventListener('click',async e=>{
    await api('applications/cancel',{method:'POST',body});say('신청을 취소했어요.');if(inLookup&&LOOKUP){const d=await api('applications/lookup',{method:'POST',body:LOOKUP});$('lookupres').innerHTML=appTable([d.application],true)}else show(true)}
   else if(a.dataset.act==='complete'){if(!confirm(`${a.dataset.name}님을 수료로 바꿀까요? 수료증을 열 수 있게 돼요.`))return;
    await api('teaching/students/'+encodeURIComponent(a.dataset.number)+'/complete',{method:'POST'});say(a.dataset.name+'님을 수료로 바꿨어요.');show(true)}
+  else if(a.dataset.act==='delans'){if(!confirm('이 댓글을 지울까요?'))return;await api('answers/'+a.dataset.id+'/delete',{method:'POST'});say('지웠어요.');show(true)}
   else if(a.dataset.act==='delpost'){if(!confirm('이 글을 지울까요? 되돌릴 수 없어요.'))return;await api('posts/'+a.dataset.id+'/delete',{method:'POST'});say('글을 지웠어요.');location.hash='#'+a.dataset.back}
  }catch(err){say(err.message)}return}
  const t=e.target.closest('[data-tab]');if(t){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===t)));$('tabbody').innerHTML=tabList(t.dataset.tab);$('tabmore').href='#'+BOARD_OF[t.dataset.tab]}});

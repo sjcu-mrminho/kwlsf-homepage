@@ -28,12 +28,23 @@ def post_row(p):
     row = {"id": p.id, "board": p.board, "title": p.title, "author": p.masked_author, "date": _day(p.created_at), "views": p.views}
     if p.board == Post.QNA:
         row["answered"] = bool(p.n_answers) if hasattr(p, "n_answers") else p.answers.exists()
+    if p.board in (Post.REVIEW, Post.JOBS) and hasattr(p, "n_answers"):
+        row["comments"] = p.n_answers
     if p.board == Post.JOBS:
         row["region"] = p.region
         row["deadline"] = p.deadline.isoformat() if p.deadline else None
     if p.board == Post.FILES:
         row["kind"] = p.kind
     return row
+
+
+COMMENT_BOARDS = (Post.REVIEW, Post.JOBS)
+
+
+def answer_row(a, me=None):
+    mine = bool(me and me.is_authenticated and a.author_id == me.id)
+    return {"id": a.id, "body": a.body, "date": _day(a.created_at), "who": a.who(),
+            "can_delete": mine or bool(me and can(me, "moderate"))}
 
 
 @api()
@@ -117,9 +128,11 @@ def post(request, pk):
     me = request.user
     return ok({"post": {
         **post_row(p), "body": p.body, "attachment": _file(p.attachment),
-        "answers": [{"body": a.body, "date": _day(a.created_at)} for a in p.answers.all()],
+        "answers": [answer_row(a, me) for a in p.answers.select_related("author__profile")],
         "can_delete": me.is_authenticated and (p.author_id == me.id or can(me, "moderate")),
         "can_answer": can(me, "answer_qna") and p.board == Post.QNA,
+        "can_comment": can(me, "comment") and p.board in COMMENT_BOARDS,
+        "comments_open": p.board in COMMENT_BOARDS,
     }})
 
 
@@ -138,4 +151,24 @@ def answer(request, pk):
         raise ApiError("답변은 강사와 관리자만 쓸 수 있어요.", status=403)
     p = get_object_or_404(Post, pk=pk, board=Post.QNA)
     a = Answer.objects.create(post=p, author=request.user, body=text(body(request), "body", "답변", max_len=10000))
-    return ok({"answer": {"body": a.body, "date": _day(a.created_at)}}, status=201)
+    return ok({"answer": answer_row(a, request.user)}, status=201)
+
+
+@api(methods=("POST",), login=True)
+def comment(request, pk):
+    p = get_object_or_404(Post, pk=pk, is_hidden=False)
+    if p.board not in COMMENT_BOARDS:
+        raise ApiError("이 게시판에는 댓글을 달 수 없어요.", status=400)
+    if not can(request.user, "comment"):
+        raise ApiError("댓글은 회원만 달 수 있어요.", status=403)
+    a = Answer.objects.create(post=p, author=request.user, body=text(body(request), "body", "댓글", max_len=2000))
+    return ok({"comment": answer_row(a, request.user)}, status=201)
+
+
+@api(methods=("POST",), login=True)
+def delete_answer(request, pk):
+    a = get_object_or_404(Answer, pk=pk)
+    if a.author_id != request.user.id and not can(request.user, "moderate"):
+        raise ApiError("내가 쓴 댓글만 지울 수 있어요.", status=403)
+    a.delete()
+    return ok()
