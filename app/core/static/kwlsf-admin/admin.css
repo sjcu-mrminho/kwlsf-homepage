@@ -140,4 +140,6 @@ fieldset.module h2{border-radius:0}
 @media (max-width:767px){#header{padding:10px 14px}#site-name small{display:none}.kw-card .n{font-size:28px}}
 
 /* 필수 칸: 이름 옆에 빨간 * */
-label.required::after, th.required::after { content: " *"; color: #d93a2b; font-weight: 700; }
+/* 장고 기본 .aligned label:not(.vCheckboxLabel):after 가 내용을 비워서, 그보다 구체적으로 써요. */
+label.required::after, th.required::after,
+.aligned label.required:not(.vCheckboxLabel)::after { content: " *"; color: #d93a2b; font-weight: 700; display: inline; }
