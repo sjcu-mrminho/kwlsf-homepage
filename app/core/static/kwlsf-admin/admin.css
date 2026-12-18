@@ -138,3 +138,6 @@ fieldset.module h2{border-radius:0}
 .kw-side .app-list caption a{color:#fff}
 @media (max-width:1024px){.kw-two{grid-template-columns:1fr}#content{padding:18px}}
 @media (max-width:767px){#header{padding:10px 14px}#site-name small{display:none}.kw-card .n{font-size:28px}}
+
+/* 필수 칸: 이름 옆에 빨간 * */
+label.required::after, th.required::after { content: " *"; color: #d93a2b; font-weight: 700; }

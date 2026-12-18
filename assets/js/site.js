@@ -269,10 +269,16 @@ async function show(keepScroll){
  try{html=await fn(param)}catch(e){if(e.login){ME=null;paintUser();html=needLogin()}else html=EMPTY(esc(e.message))}
  if(my!==seq)return;
  view.innerHTML=k==='home'?html:frame(k,html);
+ markReq(view);
  if(/^m1-/.test(k))courseSessions(k,my);
  const af=view.querySelector('form[data-form=apply]');if(af)syncApply(af);
  if(!keepScroll&&location.hash&&window.scrollTo)window.scrollTo(0,0)}
 /* 교육과정 안내 화면 위쪽에 그 과정의 공개된 일정을 붙여요 (관리자 화면에서 올린 일정) */
+/* 필수 칸 이름 옆에 빨간 * */
+function markReq(root){root.querySelectorAll('label').forEach(l=>{
+ const c=l.querySelector('input[required],select[required],textarea[required]');if(!c||c.type==='checkbox'||l.querySelector('.req'))return;
+ const t=[...l.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(!t)return;
+ const b=document.createElement('b');b.className='req';b.textContent='*';b.setAttribute('aria-hidden','true');t.after(b)})}
 const COURSE_PAGES=['m1-1','m1-2','m1-4','m1-5','m1-6'];
 async function courseSessions(k,my){try{
  const {courses}=await api('courses'),c=courses.find(x=>x.page===k);
