@@ -258,8 +258,17 @@ async function show(keepScroll){
  try{html=await fn(param)}catch(e){if(e.login){ME=null;paintUser();html=needLogin()}else html=EMPTY(esc(e.message))}
  if(my!==seq)return;
  view.innerHTML=k==='home'?html:frame(k,html);
+ if(/^m1-/.test(k))courseSessions(k,my);
  const af=view.querySelector('form[data-form=apply]');if(af)syncApply(af);
  if(!keepScroll&&location.hash&&window.scrollTo)window.scrollTo(0,0)}
+/* 교육과정 안내 화면 위쪽에 그 과정의 공개된 일정을 붙여요 (관리자 화면에서 올린 일정) */
+async function courseSessions(k,my){try{
+ const {courses}=await api('courses'),c=courses.find(x=>x.page===k);if(!c)return;
+ const {sessions}=await api('sessions?course='+encodeURIComponent(c.code));if(my!==seq)return;
+ const box=document.createElement('section');box.className='csess';
+ box.innerHTML=`<h2>교육일정</h2>`+(sessions.length?T(['반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on)||'날짜 확인 필요')+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:''),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status]),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1}):`<p class="hint">지금 공개된 일정이 없어요.</p>`);
+ const cnt=view.querySelector('.cnt');if(!cnt)return;const lead=cnt.querySelector('.lead');
+ lead?lead.after(box):cnt.prepend(box)}catch(e){}}
 function paintUser(){
  paintMenus();
  const u=document.querySelector('.util .in');

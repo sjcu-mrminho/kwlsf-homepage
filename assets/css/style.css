@@ -241,3 +241,6 @@ a.sbtn{display:inline-flex;align-items:center}
 .mine li b.warn{color:var(--yellow)}
 .util .who .role{font-size:12px;padding:1px 7px;border-radius:99px;background:var(--water);color:var(--lane);margin-left:2px}
 @media(max-width:640px){.mine .in{gap:12px}.mine li a{min-width:calc(50% - 5px)}.mine li{flex:1 1 calc(50% - 5px)}}
+/* 교육과정 화면의 일정 표 */
+.csess{margin:0 0 28px}
+.csess h2{margin-bottom:10px}
