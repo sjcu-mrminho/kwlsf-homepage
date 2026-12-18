@@ -229,12 +229,14 @@ function searchBar(q,right){return `<form class="wbar" data-form="search"><input
 function fileLink(f){return f?`<p class="file"><a class="more" href="${esc(f.url)}" target="_blank" rel="noopener">첨부파일: ${esc(f.name)}</a></p>`:''}
 function appTable(list,withCancel){return T(['신청번호','과정','반','교육기간','상태','결제','다음 할 일'].concat(withCancel?['']:[]),list.map(a=>[esc(a.number),esc(a.course_name),esc(a.session_title),esc(period(a.starts_on,a.ends_on)),tag(a.status_label,TONE[a.status]),esc(a.payment_label)+(a.fee!=null?`<br><small>${won(a.fee)}</small>`:''),esc(a.next_step)].concat(withCancel?[a.can_cancel?`<button class="sbtn" data-act="cancel" data-number="${esc(a.number)}">취소</button>`:'']:[])),{stack:1})}
 let APPLY={courses:[],sessions:[]},HOMEDATA={boards:{}},LISTQ={};
-function sessionOptions(course,pickId){const list=APPLY.sessions.filter(s=>s.course===course&&s.status==='open');
- return list.length?list.map(s=>`<option value="${s.id}"${s.id===pickId?' selected':''}>${esc(s.title)}${s.starts_on?' ('+esc(period(s.starts_on,s.ends_on))+')':''}</option>`).join(''):'<option value="">지금 신청받는 반이 없어요</option>'}
-function syncApply(f){const sid=+f.elements.session.value,s=APPLY.sessions.find(x=>x.id===sid);
+function sessionOptions(course,pickId){const all=APPLY.sessions.filter(s=>s.course===course),list=all.filter(s=>s.status==='open'),rest=all.filter(s=>s.status!=='open');
+ const lbl=s=>esc(s.title)+(s.starts_on?' ('+esc(period(s.starts_on,s.ends_on))+')':'');
+ return (list.length?list.map(s=>`<option value="${s.id}"${s.id===pickId?' selected':''}>${lbl(s)}</option>`).join(''):'<option value="">지금 신청받는 반이 없어요</option>')+
+  rest.map(s=>`<option value="${s.id}" disabled>${lbl(s)}, ${esc(s.status_label||'신청 불가')}</option>`).join('')}
+function syncApply(f){const sid=+f.elements.session.value,s=APPLY.sessions.find(x=>x.id===sid&&x.status==='open');
  f.elements.funding.innerHTML=s?s.fundings.map(x=>`<option>${x}</option>`).join(''):'';
- f.querySelector('[data-sinfo]').innerHTML=s?[s.schedule_note,s.venue&&'장소 '+s.venue,'교육비 '+won(s.fee),s.seats_left!=null&&'남은 자리 '+s.seats_left].filter(Boolean).map(esc).join(', '):'';
- f.querySelector('button[type=submit]').disabled=!s}
+ f.querySelector('[data-sinfo]').innerHTML=s?[s.schedule_note,s.venue&&'장소 '+s.venue,'교육비 '+won(s.fee),s.seats_left!=null&&'남은 자리 '+s.seats_left].filter(Boolean).map(esc).join(', '):'이 과정은 지금 신청받는 반이 없어요. <a class="more" href="#m2-1">교육일정</a>에서 모집 중인 반을 확인해 주세요.';
+ const m=f.querySelector('.msg');if(m)m.textContent=''}
 function tabList(key){const l=(HOMEDATA.boards||{})[key]||[];const k=BOARD_OF[key];
  return l.length?l.map(p=>`<li><a href="#${k}/${p.id}">${esc(p.title)}</a><time>${esc(p.date)}</time></li>`).join(''):`<li>아직 올라온 글이 없어요.</li>`}
 
@@ -277,7 +279,11 @@ function paintUser(){
 
 /* ---------- 폼 보내기 ---------- */
 const SUBMIT={
- async apply(f,v){const d=await api('applications',{method:'POST',body:{session:v.session,name:v.name,birth:v.birth,phone:v.phone,email:v.email,funding:v.funding,agree_privacy:v.agree_privacy}});const a=d.application;
+ async apply(f,v){if(!v.session)throw new Error('신청할 반을 먼저 골라 주세요. 이 과정은 지금 신청받는 반이 없어요.');
+  const miss=[['name','이름'],['birth','생년월일'],['phone','휴대전화']].filter(([k])=>!String(v[k]||'').trim()).map(x=>x[1]);
+  if(miss.length)throw new Error('비어 있는 칸이 있어요: '+miss.join(', '));
+  if(!v.agree_privacy)throw new Error('개인정보 수집·이용 동의에 체크해 주세요.');
+  const d=await api('applications',{method:'POST',body:{session:v.session,name:v.name,birth:v.birth,phone:v.phone,email:v.email,funding:v.funding,agree_privacy:v.agree_privacy}});const a=d.application;
   f.outerHTML=`<div class="done"><b>신청을 받았어요</b><p>신청번호 <strong class="num">${esc(a.number)}</strong></p><p>${esc(a.course_name)} ${esc(a.session_title)}${a.fee!=null?', 교육비 '+won(a.fee):''}</p><p>${ME?'마이페이지에서 진행 상황을 볼 수 있어요.':'비회원 신청이라 신청번호를 꼭 적어 두세요. 신청 확인·취소에서 신청번호, 이름, 휴대전화로 찾을 수 있어요.'}</p><p><a class="b1" href="${ME?'#m4-1':'#m2-3'}">${ME?'내 수강 내역 보기':'신청 확인하기'}</a></p></div>`},
  async lookup(f,v){const d=await api('applications/lookup',{method:'POST',body:v});LOOKUP=v;$('lookupres').innerHTML=appTable([d.application],true);return ''},
  async login(f,v){const d=await api('auth/login',{method:'POST',body:v});ME=d.user;paintUser();say(ME.name+'님, 반가워요.');go(sessionStorage.getItem('next')||(ME.role==='instructor'?'#m4-5':'#m4-1'))},
