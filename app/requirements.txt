@@ -1,0 +1,6 @@
+# 백오피스와 API 서버 (Django)
+Django>=5.2,<5.3          # 5.2는 장기 지원(LTS) 판이에요 (2028년 4월까지)
+psycopg[binary]>=3.2,<4   # PostgreSQL 연결
+gunicorn>=23,<28          # 운영용 웹 서버
+whitenoise>=6.9,<7        # 관리자 화면의 CSS, JS 파일 제공
+django-storages[s3]>=1.14,<2  # 운영에서 첨부파일을 S3에 저장

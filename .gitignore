@@ -10,3 +10,24 @@ backend.hcl
 .terraform.tfstate.lock.info
 
 .DS_Store
+
+# 내 컴퓨터에서만 쓰는 것 (GitHub에 올리지 않아요)
+.env
+.env.*
+!.env.example
+docker-compose.override.yml
+compose.override.yml
+app/media/
+app/staticfiles/
+__pycache__/
+*.pyc
+*.sqlite3
+*.log
+.venv/
+venv/
+pgdata/
+backups/
+*.dump
+*.sql.gz
+.idea/
+.vscode/

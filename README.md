@@ -1,43 +1,70 @@
 # kwlsf-homepage
 
-(사)한국수상레저안전연합회 홈페이지 개선 시안이에요. 지금 홈페이지(kwlsf.or.kr)의 메뉴 7개와 하위 메뉴를 모두 페이지로 옮기고, 디자인을 새로 잡았어요.
+(사)한국수상레저안전연합회 수상구조사 교육 홈페이지예요. 교육 모집과 신청, 수강생과 회원 관리(마이페이지), 후기와 질문 같은 커뮤니티를 함께 담았어요.
 
-아직 서버나 데이터베이스가 없는 정적 시안이에요. 신청서와 로그인은 눌러도 실제로 보내지지 않아요.
+- 화면(web): `index.html`, `assets/` 를 nginx가 보여 줘요.
+- 백엔드(app): `app/` 의 Django. 관리자 화면은 `/admin`, 화면이 쓰는 데이터는 `/api/` 예요. 자세한 내용은 `app/README.md`.
+- DB: PostgreSQL 17 (운영에서는 AWS RDS, 내 컴퓨터에서는 컨테이너).
+
+## 내 컴퓨터에서 띄우기 (Docker)
+
+Docker Desktop이 켜져 있어야 해요.
+
+```
+git clone https://github.com/sjcu-mrminho/kwlsf-homepage.git
+cd kwlsf-homepage
+cp .env.example .env
+docker compose up --build
+```
+
+처음에는 이미지를 받느라 몇 분 걸려요. `app-1  | Starting development server` 줄이 보이면 준비된 거예요.
+
+- 홈페이지: http://localhost:8080
+- 관리자 화면: http://localhost:8080/admin
+
+관리자 계정은 새 터미널 창에서 이 폴더로 가서 한 번 만들어요. 아이디, 이메일, 비밀번호를 물어봐요.
+
+```
+docker compose exec app python manage.py createsuperuser
+```
+
+시험용 [예시] 교육일정과 공지를 넣고 싶으면 아래를 실행해요. 관리자 화면에서 지울 수 있어요.
+
+```
+docker compose exec app python manage.py seed_sample
+```
+
+### 자주 쓰는 명령
+
+| 하고 싶은 일 | 명령 |
+| --- | --- |
+| 끄기 (데이터는 남아요) | `docker compose down` |
+| 뒤에서 켜기 | `docker compose up -d --build` |
+| 백엔드 로그 보기 | `docker compose logs -f app` |
+| 시험 돌리기 | `docker compose exec app python manage.py test` |
+| 모델을 바꾼 뒤 DB 구조 파일 만들기 | `docker compose exec app python manage.py makemigrations` |
+| DB까지 모두 지우고 처음부터 | `docker compose down -v` (되돌릴 수 없어요) |
+
+- `app/` 코드를 고치면 백엔드가 알아서 다시 읽어요. `index.html`, `assets/` 를 고치면 브라우저에서 새로고침만 하면 돼요.
+- DB 도구(DBeaver, TablePlus 등)로 보려면 `127.0.0.1:5433`, 사용자 `kwlsf`, DB `kwlsf`, 비밀번호는 `.env` 의 `DB_PASSWORD` 예요.
+- 8080 포트를 이미 다른 프로그램이 쓰면 `.env` 의 `WEB_PORT` 를 바꿔요.
+
+### GitHub에 올라가지 않는 것
+
+`.gitignore` 에 넣어 두었어요.
+
+- `.env` (DB 비밀번호, 세션 키). 예시는 `.env.example` 만 올라가요.
+- DB 데이터와 올린 첨부파일: Docker 볼륨(`db-data`, `media`)에 있어서 저장소 폴더에 생기지 않아요. 혹시 폴더로 생기는 `app/media/`, `pgdata/`, 백업 파일(`*.dump`, `*.sql.gz`)도 빼 두었어요.
+- 내 컴퓨터용 설정: `docker-compose.override.yml`, 편집기 설정(`.vscode/`, `.idea/`), 파이썬 캐시.
 
 ## 파일
 
 - `index.html`: 머리글, 메뉴, 바닥글이 있는 뼈대
 - `assets/css/style.css`: 글꼴, 색, 배치
-- `assets/js/site.js`: 메뉴 구성, 각 페이지 내용, 주소(#m1-1 같은) 이동 처리
-
-페이지 내용은 `assets/js/site.js`의 `P` 안에 메뉴 번호별로 들어 있어요. 메뉴 이름과 순서는 같은 파일 위쪽의 `M`에서 바꿔요.
-
-## 로컬에서 여는 법
-
-`index.html`을 브라우저로 바로 열어도 돼요.
-
-간단한 서버로 열고 싶으면 이 폴더에서 아래를 실행한 뒤 http://localhost:8000 을 열어요.
-
-```
-python3 -m http.server 8000
-```
-
-글꼴(Hahmlet, Gowun Dodum, IBM Plex Sans KR)은 Google Fonts에서 불러오므로 인터넷이 연결되어 있어야 제대로 보여요.
-
-## 컨테이너로 실행하기
-
-이 사이트는 nginx 컨테이너로 실행할 수 있어요. AWS 서울 리전의 ECS Fargate에 올릴 예정이에요.
-
-```
-docker build -t kwlsf-homepage .
-docker run --rm -p 8080:8080 kwlsf-homepage
-```
-
-http://localhost:8080 을 열어요. 상태 확인 주소는 http://localhost:8080/healthz 예요.
-
-- `Dockerfile`: nginx(비root 사용자, 8080 포트)에 `index.html`과 `assets/`를 넣어요. amd64와 arm64 모두 빌드돼요.
-- `deploy/nginx/default.conf`: 캐시, 압축, 보안 헤더, `/healthz` 설정
-- `.dockerignore`: 이미지에 넣지 않을 파일
+- `assets/js/site.js`: 메뉴(`M`), 안내 페이지 내용(`P`), 데이터를 불러오는 화면(`D`), 주소(#m2-2 같은) 이동
+- `docker-compose.yml`, `.env.example`, `deploy/nginx/local.conf`: 내 컴퓨터에서 띄우는 설정
+- `Dockerfile`, `deploy/nginx/default.conf`: 운영용 화면 컨테이너
+- `app/`: 백엔드
 
 ## AWS 배포 (준비 중)
 
@@ -48,21 +75,17 @@ http://localhost:8080 을 열어요. 상태 확인 주소는 http://localhost:80
 - `app/README.md`: 백오피스 컨테이너가 지켜야 할 약속 (포트, 상태 확인, 환경 변수)
 - `.github/workflows/deploy.yml`: web, app 이미지를 ECR에 올리고 ECS 서비스를 바꾸는 배포 작업 (지금은 손으로만 실행)
 
-아직 AWS에는 아무것도 만들지 않았어요.
+아직 AWS에는 아무것도 만들지 않았어요. 기능을 다 만든 뒤에 올려요.
 
 ## 디자인
 
-- 바다 지도의 수심선과 부표를 바탕으로 한 단정한 기관형 디자인이에요.
-- 색: 짙은 바다색 `#0b3954`, 강조용 부표 빨강 `#e4332d`, 바탕 `#e6f1f5`
-- 글꼴: 제목과 숫자는 Hahmlet, 로고 옆 단체명과 첫 화면 큰 제목은 Gowun Dodum, 본문은 IBM Plex Sans KR
-- 휴대폰에서는 전체 메뉴 버튼으로 메뉴를 열고, 표는 항목별 줄로 바뀌어요.
+- 글꼴: Gothic A1 하나. 색: 남색 `#13314a`, 빨강 `#d93a2b`, 노랑 `#ffc933`, 물색 `#d4ecef`
+- 메뉴: 교육과정, 일정·신청, 커뮤니티, 마이페이지, 안내. 휴대폰에서는 전체 메뉴 버튼으로 열어요.
+- 노란 점선 상자는 내용을 채우거나 정해야 하는 곳이에요.
 
 ## 확인이 필요한 점
 
-- 로고와 사진은 빗금 친 자리표시예요. 실제 로고와 사진으로 바꿔야 해요.
-- 자격인증정보 페이지의 연락처(서울 양천구 주소, 02 번호, hanmail 주소)가 바닥글 연락처(인천, 032 번호, daum 주소)와 달라요.
-- 울산지부 전화번호가 지부현황(052-258-6115)과 안전검사 페이지(052-298-6025)에서 달라요.
-- 연혁은 2020년에서 멈춰 있어요. 조직도는 그림뿐이고, 정관과 조종면허 실기 채점기준은 지금 홈페이지에서 열리지 않아 자리만 두었어요.
-- 지부현황은 지금 홈페이지 첫 쪽의 10곳만 옮겼어요.
-- 기부금단체 3쪽은 지금 "준비중"이라 표 틀만 있어요. 시험장, 자료실, 갤러리, 가맹단체 목록은 게시판 틀만 있어요.
-- 공지, 교육일정, 수강신청, 회원가입을 실제로 쓰려면 관리자 화면과 데이터베이스가 필요해요. 개인정보 처리, 본인확인, 결제 방식은 정해야 할 일로 남아 있어요.
+- 로고와 사진은 자리표시예요.
+- 수상구조사 2급 사전교육과 응급처치요원 교육비, 교육장 목록, 보수교육 세부, 강사 정보가 아직 없어요.
+- 이용약관, 개인정보처리방침, 동의 문구와 보관 기간을 정해야 해요.
+- 본인인증, 결제, 문자 발송, 비밀번호 찾기를 붙일지 정해야 해요.

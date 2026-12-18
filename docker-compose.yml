@@ -1,0 +1,71 @@
+# 내 컴퓨터에서 홈페이지 화면(web), 백엔드(app), DB(db)를 한 번에 띄워요.
+#   cp .env.example .env      (처음 한 번)
+#   docker compose up --build
+#   http://localhost:8080        홈페이지
+#   http://localhost:8080/admin  관리자 화면
+#
+# 운영(AWS)과 같은 모양이에요: web은 nginx, app은 Django(8080), DB는 PostgreSQL 17(RDS와 같은 주 버전).
+# 운영에서는 로드밸런서가 /api, /admin을 app으로 보내고, 여기서는 web(nginx)이 그 일을 대신해요.
+
+name: kwlsf
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-kwlsf}
+      POSTGRES_USER: ${DB_USER:-kwlsf}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 파일에 DB_PASSWORD를 넣어 주세요}
+      TZ: Asia/Seoul
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      # DB 도구(DBeaver, TablePlus 등)로 보고 싶을 때만 쓰는 포트예요. 내 컴퓨터에서만 열려요.
+      - "127.0.0.1:${DB_LOCAL_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: ./app
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.13-slim}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: local
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-kwlsf}
+      DB_USER: ${DB_USER:-kwlsf}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSLMODE: disable
+      SESSION_SECRET: ${SESSION_SECRET:?.env 파일에 SESSION_SECRET을 넣어 주세요}
+      PUBLIC_BASE_URL: http://localhost:${WEB_PORT:-8080}
+      MEDIA_ROOT: /app/media
+    volumes:
+      - ./app:/app           # 코드를 고치면 바로 반영돼요
+      - media:/app/media     # 올린 첨부파일 (컨테이너를 지워도 남아요)
+      - /app/staticfiles     # 이미지 안에서 모은 관리자 화면 CSS, JS는 그대로 써요
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./index.html:/usr/share/nginx/html/index.html:ro   # 화면 파일을 고치면 새로고침만 하면 돼요
+      - ./assets:/usr/share/nginx/html/assets:ro
+
+volumes:
+  db-data:
+  media:

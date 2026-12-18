@@ -12,3 +12,7 @@ node_modules/
 infra/
 .terraform/
 app/
+.env
+.env.*
+docker-compose.yml
+compose.yml
