@@ -192,7 +192,9 @@ class SaveCheckTest(TestCase):
              "apply_start_0": "", "apply_start_1": "", "apply_end_0": "", "apply_end_1": "",
              "capacity": "", "fee": "", "allow_national": "on", "allow_general": "on",
              "applications-TOTAL_FORMS": "0", "applications-INITIAL_FORMS": "0",
-             "applications-MIN_NUM_FORMS": "0", "applications-MAX_NUM_FORMS": "0"}
+             "applications-MIN_NUM_FORMS": "0", "applications-MAX_NUM_FORMS": "0",
+             "days-TOTAL_FORMS": "0", "days-INITIAL_FORMS": "0",
+             "days-MIN_NUM_FORMS": "0", "days-MAX_NUM_FORMS": "1000"}
         d.update(over)
         return self.client.post("/admin/edu/session/add/", {k: v for k, v in d.items() if v is not None})
 
@@ -217,3 +219,31 @@ class SaveCheckTest(TestCase):
                       ends_on=str(today + timedelta(days=26)))
         self.assertEqual(r.status_code, 302)
         self.assertEqual(Session.objects.count(), before + 2)
+
+
+class SessionDayTest(SaveCheckTest):
+    test_asks_before_saving_hidden_or_closed = None
+    def test_fill_five_days_and_show_them(self):
+        boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        self.client.force_login(boss)
+        today = timezone.localdate()
+        sat = today + timedelta(days=(5 - today.weekday()) % 7 + 14)
+        r = self.post(title="채우기 반", starts_on=str(sat + timedelta(days=1)), ends_on="", fill_days="on")
+        self.assertContains(r, "토요일일 때만")
+        r = self.post(title="채우기 반", starts_on=str(sat), ends_on="", fill_days="on")
+        self.assertEqual(r.status_code, 302)
+        s = Session.objects.get(title="채우기 반")
+        days = list(s.days.all())
+        self.assertEqual([d.date.weekday() for d in days], [5, 6, 4, 5, 6])
+        self.assertEqual(s.ends_on, sat + timedelta(days=8))
+        self.assertEqual([d.kind for d in days].count("theory"), 1)
+        self.assertEqual((days[-1].kind, days[-1].topic), ("theory", "심폐소생술"))
+        api = self.client.get("/api/sessions?course=lifeguard1").json()["sessions"]
+        got = next(x for x in api if x["id"] == s.id)["days"]
+        self.assertEqual(got[-1]["kind_label"], "이론")
+        self.assertEqual(got[0]["weekday"], "토")
+        self.assertContains(self.client.get("/admin/edu/session/"), "이론 1일, 실습 4일")
+        # 기간 밖 날짜는 막아요
+        r = self.post(title="밖 반", starts_on=str(sat), ends_on=str(sat + timedelta(days=1)),
+                      **{"days-TOTAL_FORMS": "1", "days-0-date": str(sat + timedelta(days=5)), "days-0-kind": "theory"})
+        self.assertContains(r, "사이 날짜가 아니에요")

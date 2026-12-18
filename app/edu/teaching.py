@@ -11,7 +11,7 @@ from .models import Application, Session
 
 
 def _my_sessions(user):
-    qs = Session.objects.select_related("course", "venue")
+    qs = Session.objects.select_related("course", "venue").prefetch_related("days__venue")
     if not can(user, "teach_all"):
         qs = qs.filter(instructors=user)
     return qs
@@ -41,6 +41,7 @@ def teaching_row(s):
         "title": s.title,
         "period": _period(s),
         "schedule_note": s.schedule_note,
+        "days": [d.to_json() for d in s.days.all()],
         "venue": s.venue.name if s.venue else "",
         "capacity": s.capacity,
         "students": getattr(s, "n_students", None),

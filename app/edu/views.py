@@ -22,6 +22,7 @@ def session_json(s):
         "starts_on": s.starts_on.isoformat() if s.starts_on else None,
         "ends_on": s.ends_on.isoformat() if s.ends_on else None,
         "schedule_note": s.schedule_note,
+        "days": [d.to_json() for d in s.days.all()],
         "venue": s.venue.name if s.venue else "",
         "capacity": s.capacity,
         "seats_left": s.seats_left(),
@@ -71,7 +72,7 @@ def courses(request):
 
 @api()
 def sessions(request):
-    qs = Session.objects.visible().select_related("course", "venue")
+    qs = Session.objects.visible().select_related("course", "venue").prefetch_related("days__venue")
     if request.GET.get("course"):
         qs = qs.filter(course__code=request.GET["course"])
     return ok({"sessions": [session_json(s) for s in qs]})

@@ -38,6 +38,10 @@ const RT=a=>`<ol class="route">${a.map(([b,s])=>`<li><b>${b}</b><ul>${s.map(x=>`
 const EMPTY=t=>`<div class="empty">${t}</div>`;
 const won=n=>n==null?'확인 필요':n===0?'무료':Number(n).toLocaleString('ko-KR')+'원';
 const period=(a,b)=>a?(b&&b!==a?`${a} ~ ${b}`:a):'';
+function dayList(days){if(!days||!days.length)return '';
+ return `<ul class="days">${days.map(d=>`<li><b>${esc(d.date.slice(5).replace('-','/'))} (${esc(d.weekday)})</b>${tag(d.kind_label,d.kind==='theory'?'th':'pool')}${d.topic?`<span>${esc(d.topic)}</span>`:''}${d.time?`<small>${esc(d.time)}</small>`:''}${d.venue?`<small>${esc(d.venue)}</small>`:''}</li>`).join('')}</ul>`}
+function daySum(days){if(!days||!days.length)return '';const th=days.filter(d=>d.kind==='theory').length;
+ return `<details class="dsum"><summary>이론 ${th}일, 수영장 실습 ${days.length-th}일</summary>${dayList(days)}</details>`}
 const tag=(label,tone)=>`<span class="tag ${tone||''}">${esc(label)}</span>`;
 const TONE={open:'ok',upcoming:'',closed:'off',full:'off',applied:'',confirmed:'ok',completed:'ok',cancelled:'off'};
 const LOADING='<p class="loading">불러오는 중이에요...</p>';
@@ -114,7 +118,7 @@ async home(){
 async 'm2-1'(){
  const {sessions}=await api('sessions');
  if(!sessions.length)return EMPTY('지금 공개된 교육일정이 없어요. 관리자가 일정을 올리면 여기에 나와요.');
- return T(['과정','반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.course_name),esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on))+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:''),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status])+(s.seats_left!=null&&s.status==='open'?`<br><small>남은 자리 ${s.seats_left}</small>`:''),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1});
+ return T(['과정','반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.course_name),esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on))+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:'')+daySum(s.days),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status])+(s.seats_left!=null&&s.status==='open'?`<br><small>남은 자리 ${s.seats_left}</small>`:''),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1});
 },
 
 async 'm2-2'(param){
@@ -174,7 +178,7 @@ async 'm4-4'(){if(!ME)return needLogin();const u=ME;
 async 'm4-5'(param){if(!ME)return needLogin();
  if(!can('teach'))return EMPTY('내 강의는 강사로 지정된 회원만 볼 수 있어요. 강사라면 연합회 관리자에게 강사 지정을 부탁해 주세요.');
  if(param){const d=await api('teaching/'+encodeURIComponent(param)),s=d.session;
-  const head=`<div class="cards"><article><b>${esc(s.course_name)} ${esc(s.title)}</b><small>${esc(s.period)}${s.schedule_note?', '+esc(s.schedule_note):''}${s.venue?', '+esc(s.venue):''}</small><span class="big">${s.students}명${s.capacity?` / 정원 ${s.capacity}`:''}</span></article></div>`;
+  const head=`<div class="cards"><article><b>${esc(s.course_name)} ${esc(s.title)}</b><small>${esc(s.period)}${s.schedule_note?', '+esc(s.schedule_note):''}${s.venue?', '+esc(s.venue):''}</small><span class="big">${s.students}명${s.capacity?` / 정원 ${s.capacity}`:''}</span></article></div>`+(s.days&&s.days.length?`<h2>날짜별 일정</h2>`+dayList(s.days):'');
   const rows=d.students.map(a=>[esc(a.name),esc(a.phone),esc(a.funding),tag(a.status_label,TONE[a.status]),esc(a.payment_label),a.status==='completed'?esc(a.completed_on||''):(d.can_complete&&a.can_complete?`<button class="sbtn" data-act="complete" data-number="${esc(a.number)}" data-name="${esc(a.name)}">수료 처리</button>`:'<small>확정 뒤, 교육 시작 후</small>')]);
   return head+(rows.length?T(['이름','휴대전화','지원','상태','결제','수료'],rows,{stack:1}):EMPTY('이 반에 신청한 사람이 아직 없어요.'))+
   `<p class="acts2"><a class="more" href="#m4-5">내 강의 목록</a></p>`+
@@ -235,7 +239,7 @@ function sessionOptions(course,pickId){const all=APPLY.sessions.filter(s=>s.cour
   rest.map(s=>`<option value="${s.id}" disabled>${lbl(s)}, ${esc(s.status_label||'신청 불가')}</option>`).join('')}
 function syncApply(f){const sid=+f.elements.session.value,s=APPLY.sessions.find(x=>x.id===sid&&x.status==='open');
  f.elements.funding.innerHTML=s?s.fundings.map(x=>`<option>${x}</option>`).join(''):'';
- f.querySelector('[data-sinfo]').innerHTML=s?[s.schedule_note,s.venue&&'장소 '+s.venue,'교육비 '+won(s.fee),s.seats_left!=null&&'남은 자리 '+s.seats_left].filter(Boolean).map(esc).join(', '):'이 과정은 지금 신청받는 반이 없어요. <a class="more" href="#m2-1">교육일정</a>에서 모집 중인 반을 확인해 주세요.';
+ f.querySelector('[data-sinfo]').innerHTML=s?[s.schedule_note,s.venue&&'장소 '+s.venue,'교육비 '+won(s.fee),s.seats_left!=null&&'남은 자리 '+s.seats_left].filter(Boolean).map(esc).join(', ')+dayList(s.days):'이 과정은 지금 신청받는 반이 없어요. <a class="more" href="#m2-1">교육일정</a>에서 모집 중인 반을 확인해 주세요.';
  const m=f.querySelector('.msg');if(m)m.textContent=''}
 function tabList(key){const l=(HOMEDATA.boards||{})[key]||[];const k=BOARD_OF[key];
  return l.length?l.map(p=>`<li><a href="#${k}/${p.id}">${esc(p.title)}</a><time>${esc(p.date)}</time></li>`).join(''):`<li>아직 올라온 글이 없어요.</li>`}
@@ -268,7 +272,7 @@ async function courseSessions(k,my){try{
  const {courses}=await api('courses'),c=courses.find(x=>x.page===k);if(!c)return;
  const {sessions}=await api('sessions?course='+encodeURIComponent(c.code));if(my!==seq)return;
  const box=document.createElement('section');box.className='csess';
- box.innerHTML=`<h2>교육일정</h2>`+(sessions.length?T(['반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on)||'날짜 확인 필요')+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:''),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status]),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1}):`<p class="hint">지금 공개된 일정이 없어요.</p>`);
+ box.innerHTML=`<h2>교육일정</h2>`+(sessions.length?T(['반','교육기간','장소','교육비','상태',''],sessions.map(s=>[esc(s.title)+(s.fundings.length?`<br><small>${esc(s.fundings.join(', '))}</small>`:''),esc(period(s.starts_on,s.ends_on)||'날짜 확인 필요')+(s.schedule_note?`<br><small>${esc(s.schedule_note)}</small>`:'')+daySum(s.days),esc(s.venue),won(s.fee),tag(s.status_label,TONE[s.status]),s.status==='open'?`<a class="sbtn" href="#m2-2/s${s.id}">신청</a>`:'']),{stack:1}):`<p class="hint">지금 공개된 일정이 없어요.</p>`);
  const cnt=view.querySelector('.cnt');if(!cnt)return;const lead=cnt.querySelector('.lead');
  lead?lead.after(box):cnt.prepend(box)}catch(e){}}
 function paintUser(){

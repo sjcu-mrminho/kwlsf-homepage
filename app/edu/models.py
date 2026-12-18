@@ -124,6 +124,42 @@ def new_number():
     return "K" + "".join(secrets.choice(alphabet) for _ in range(7))
 
 
+WEEKDAYS = "월화수목금토일"
+
+
+class SessionDay(models.Model):
+    """반의 하루 일정. 이론 날과 수영장 실습 날을 나눠 적어요."""
+
+    THEORY, PRACTICE = "theory", "practice"
+    KINDS = [(THEORY, "이론"), (PRACTICE, "수영장 실습")]
+
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name="days", verbose_name="반")
+    date = models.DateField("날짜")
+    kind = models.CharField("구분", max_length=10, choices=KINDS, default=PRACTICE)
+    topic = models.CharField("내용", max_length=80, blank=True, help_text="예: 심폐소생술")
+    start_time = models.TimeField("시작 시각", null=True, blank=True)
+    end_time = models.TimeField("끝 시각", null=True, blank=True)
+    venue = models.ForeignKey(Venue, on_delete=models.SET_NULL, null=True, blank=True, related_name="days",
+                              verbose_name="장소", help_text="비우면 반의 교육장")
+
+    class Meta:
+        verbose_name = "날짜별 일정"
+        verbose_name_plural = "날짜별 일정 (이론, 수영장 실습)"
+        ordering = ["date", "start_time", "id"]
+
+    def __str__(self):
+        return f"{self.date} {self.get_kind_display()}"
+
+    def to_json(self):
+        place = self.venue or self.session.venue
+        t = ""
+        if self.start_time:
+            t = self.start_time.strftime("%H:%M") + (" ~ " + self.end_time.strftime("%H:%M") if self.end_time else "")
+        return {"date": self.date.isoformat(), "weekday": WEEKDAYS[self.date.weekday()], "kind": self.kind,
+                "kind_label": self.get_kind_display(), "topic": self.topic, "time": t,
+                "venue": place.name if place else ""}
+
+
 class Application(models.Model):
     APPLIED, CONFIRMED, COMPLETED, CANCELLED = "applied", "confirmed", "completed", "cancelled"
     STATUS_CHOICES = [(APPLIED, "접수"), (CONFIRMED, "확정"), (COMPLETED, "수료"), (CANCELLED, "취소")]

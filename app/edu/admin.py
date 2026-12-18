@@ -10,7 +10,9 @@ from django.utils.html import format_html
 
 from accounts.roles import INSTRUCTOR
 
-from .models import Application, Course, Session, Venue
+from datetime import timedelta
+
+from .models import Application, Course, Session, SessionDay, Venue
 
 
 def badge(cls, text):
@@ -74,6 +76,30 @@ class PhaseFilter(admin.SimpleListFilter):
         return qs
 
 
+class DayFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        s = self.instance
+        for f in self.forms:
+            d = getattr(f, "cleaned_data", None) or {}
+            if not d or d.get("DELETE") or not d.get("date"):
+                continue
+            if (s.starts_on and d["date"] < s.starts_on) or (s.ends_on and d["date"] > s.ends_on):
+                f.add_error("date", "교육 시작일과 종료일 사이 날짜가 아니에요.")
+            a, b = d.get("start_time"), d.get("end_time")
+            if a and b and b <= a:
+                f.add_error("end_time", "끝 시각이 시작 시각보다 빨라요.")
+
+
+class SessionDayInline(admin.TabularInline):
+    model = SessionDay
+    formset = DayFormSet
+    fields = ("date", "kind", "topic", "start_time", "end_time", "venue")
+    autocomplete_fields = ("venue",)
+    extra = 0
+    classes = ("kw-days",)
+
+
 class ApplicationInline(admin.TabularInline):
     model = Application
     fields = ("number", "name", "phone", "funding", "status", "payment_status")
@@ -89,6 +115,11 @@ class SessionForm(forms.ModelForm):
     """저장하기 전에 홈페이지에 안 보이거나 신청을 못 받는 일정인지 한 번 더 확인받아요."""
     confirm_save = forms.BooleanField(
         label="위 내용을 확인했어요. 이대로 저장할게요", required=False, widget=forms.HiddenInput)
+    fill_days = forms.BooleanField(
+        label="토·일·금·토·일 다섯 날 채우기", required=False,
+        help_text="교육 시작일(토요일)부터 토, 일, 금, 토, 일을 날짜별 일정에 넣어요. 마지막 일요일은 이론(심폐소생술), "
+                  "나머지는 수영장 실습으로 넣으니 다르면 아래 표에서 고쳐 주세요. 교육 종료일도 마지막 날로 맞춰요. "
+                  "날짜별 일정이 이미 있으면 넣지 않아요.")
 
     class Meta:
         model = Session
@@ -102,6 +133,13 @@ class SessionForm(forms.ModelForm):
             self.add_error("ends_on", "교육 종료일이 시작일보다 빨라요.")
         if a0 and a1 and a1 <= a0:
             self.add_error("apply_end", "신청 마감이 신청 시작보다 빨라요.")
+        if data.get("fill_days"):
+            if not s:
+                self.add_error("fill_days", "교육 시작일(토요일)을 먼저 넣어 주세요.")
+            elif s.weekday() != 5:
+                self.add_error("fill_days", "교육 시작일이 토요일일 때만 채울 수 있어요.")
+            else:
+                data["ends_on"] = e = s + timedelta(days=8)
         if self.errors or data.get("confirm_save"):
             return data
         warns = self.save_warnings(data)
@@ -152,17 +190,18 @@ class SessionAdmin(admin.ModelAdmin):
     autocomplete_fields = ("venue",)
     filter_horizontal = ("instructors",)
     ordering = ("-starts_on",)
-    inlines = [ApplicationInline]
+    inlines = [SessionDayInline, ApplicationInline]
     fieldsets = (
         (None, {"fields": ("course", "title", "is_published", "confirm_save")}),
-        ("일정과 장소", {"fields": ("starts_on", "ends_on", "schedule_note", "venue")}),
+        ("일정과 장소", {"fields": ("starts_on", "ends_on", "fill_days", "schedule_note", "venue"),
+                    "description": "이론 날과 수영장 실습 날은 아래 '날짜별 일정' 표에 적어요."}),
         ("강사", {"fields": ("instructors",),
                 "description": "목록에는 역할이 강사나 관리자인 회원만 나와요. 회원 목록에서 역할을 바꿀 수 있어요."}),
         ("신청 받기", {"fields": ("apply_start", "apply_end", "capacity", "fee", "allow_national", "allow_general")}),
     )
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("instructors__profile").annotate(
+        return super().get_queryset(request).prefetch_related("instructors__profile", "days").annotate(
             _n=Count("applications", filter=~Q(applications__status=Application.CANCELLED)))
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
@@ -176,7 +215,12 @@ class SessionAdmin(admin.ModelAdmin):
         if not obj.starts_on:
             return "미정"
         a = obj.starts_on.strftime("%Y-%m-%d")
-        return a if not obj.ends_on or obj.ends_on == obj.starts_on else f"{a} ~ {obj.ends_on:%m-%d}"
+        text = a if not obj.ends_on or obj.ends_on == obj.starts_on else f"{a} ~ {obj.ends_on:%m-%d}"
+        days = list(obj.days.all())
+        if not days:
+            return text
+        th = sum(d.kind == SessionDay.THEORY for d in days)
+        return format_html('{}<br><small class="quiet">이론 {}일, 실습 {}일</small>', text, th, len(days) - th)
 
     @admin.display(description="강사")
     def teachers(self, obj):
@@ -210,6 +254,18 @@ class SessionAdmin(admin.ModelAdmin):
             q = Q(is_active=True) | (Q(sessions__pk=oid) if oid else Q(pk__in=[]))
             kwargs["queryset"] = Course.objects.filter(q).distinct()
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        s = form.instance
+        if form.cleaned_data.get("fill_days") and not s.days.exists():
+            gaps = [0, 1, 6, 7, 8]
+            SessionDay.objects.bulk_create([
+                SessionDay(session=s, date=s.starts_on + timedelta(days=g),
+                           kind=SessionDay.THEORY if i == len(gaps) - 1 else SessionDay.PRACTICE,
+                           topic="심폐소생술" if i == len(gaps) - 1 else "")
+                for i, g in enumerate(gaps)])
+            messages.info(request, "날짜별 일정 다섯 날을 채웠어요. 마지막 일요일만 이론(심폐소생술)이에요. 다른 날도 이론이면 고쳐 주세요.")
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
