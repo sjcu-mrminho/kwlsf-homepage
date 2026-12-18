@@ -182,3 +182,38 @@ class VisibilityTest(TestCase):
         self.client.force_login(boss)
         self.assertContains(self.client.get("/admin/edu/session/"), "보여요")
         self.assertEqual(self.client.get(f"/admin/edu/session/{s.id}/change/").status_code, 200)
+
+
+class SaveCheckTest(TestCase):
+    def post(self, **over):
+        c = Course.objects.get(code="lifeguard1")
+        d = {"course": c.id, "title": "주말반", "is_published": "on",
+             "starts_on": "2026-12-01", "ends_on": "2026-12-06", "schedule_note": "",
+             "apply_start_0": "", "apply_start_1": "", "apply_end_0": "", "apply_end_1": "",
+             "capacity": "", "fee": "", "allow_national": "on", "allow_general": "on",
+             "applications-TOTAL_FORMS": "0", "applications-INITIAL_FORMS": "0",
+             "applications-MIN_NUM_FORMS": "0", "applications-MAX_NUM_FORMS": "0"}
+        d.update(over)
+        return self.client.post("/admin/edu/session/add/", {k: v for k, v in d.items() if v is not None})
+
+    def test_asks_before_saving_hidden_or_closed(self):
+        boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        self.client.force_login(boss)
+        today = timezone.localdate()
+        before = Session.objects.count()
+        r = self.post(starts_on=str(today - timedelta(days=17)), ends_on=str(today - timedelta(days=12)))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "홈페이지 교육일정에 보이지 않아요")
+        self.assertContains(r, 'type="checkbox" name="confirm_save"')
+        r = self.post(starts_on=str(today - timedelta(days=17)), ends_on=str(today + timedelta(days=12)))
+        self.assertContains(r, "&#x27;마감&#x27;으로 보이고")
+        self.assertEqual(Session.objects.count(), before)
+        r = self.post(starts_on=str(today + timedelta(days=5)), ends_on=str(today + timedelta(days=3)))
+        self.assertContains(r, "교육 종료일이 시작일보다 빨라요")
+        r = self.post(starts_on=str(today - timedelta(days=17)), ends_on=str(today - timedelta(days=12)),
+                      confirm_save="on")
+        self.assertEqual(r.status_code, 302)
+        r = self.post(title="다음 달 반", starts_on=str(today + timedelta(days=20)),
+                      ends_on=str(today + timedelta(days=26)))
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Session.objects.count(), before + 2)

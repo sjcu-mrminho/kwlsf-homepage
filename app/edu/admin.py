@@ -1,5 +1,6 @@
 import csv
 
+from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Q
 from django.http import HttpResponse
@@ -84,8 +85,65 @@ class ApplicationInline(admin.TabularInline):
     verbose_name_plural = "이 반 신청자 (취소 포함)"
 
 
+class SessionForm(forms.ModelForm):
+    """저장하기 전에 홈페이지에 안 보이거나 신청을 못 받는 일정인지 한 번 더 확인받아요."""
+    confirm_save = forms.BooleanField(
+        label="위 내용을 확인했어요. 이대로 저장할게요", required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = Session
+        fields = "__all__"
+
+    def clean(self):
+        data = super().clean()
+        s, e = data.get("starts_on"), data.get("ends_on")
+        a0, a1 = data.get("apply_start"), data.get("apply_end")
+        if s and e and e < s:
+            self.add_error("ends_on", "교육 종료일이 시작일보다 빨라요.")
+        if a0 and a1 and a1 <= a0:
+            self.add_error("apply_end", "신청 마감이 신청 시작보다 빨라요.")
+        if self.errors or data.get("confirm_save"):
+            return data
+        warns = self.save_warnings(data)
+        if warns:
+            self.fields["confirm_save"].widget = forms.CheckboxInput()
+            raise forms.ValidationError(
+                ["저장하기 전에 확인해 주세요."] + warns +
+                ["이대로 괜찮으면 바로 아래 '이대로 저장할게요'에 체크하고 다시 저장해 주세요."])
+        return data
+
+    def save_warnings(self, data):
+        today, now = timezone.localdate(), timezone.now()
+        fmt = lambda d: timezone.localtime(d).strftime("%Y-%m-%d %H:%M") if hasattr(d, "hour") else d.isoformat()
+        hidden = []
+        course = data.get("course")
+        if not data.get("is_published"):
+            hidden.append("'공개'가 꺼져 있어요.")
+        if course and not course.is_active:
+            hidden.append(f"'{course}' 과정의 '보이기'가 꺼져 있어요.")
+        e = data.get("ends_on")
+        if e and e < today:
+            hidden.append(f"교육 종료일({fmt(e)})이 오늘보다 앞이에요.")
+        if hidden:
+            return ["이 일정은 홈페이지 교육일정에 보이지 않아요. " + " ".join(hidden)]
+        s, a0, a1 = data.get("starts_on"), data.get("apply_start"), data.get("apply_end")
+        if a0 and now < a0:
+            return []  # 신청 시작을 일부러 뒤로 잡은 경우라 묻지 않아요
+        if a1 and now > a1:
+            return [f"신청 마감({fmt(a1)})이 지나서 '마감'으로 보이고 신청을 받을 수 없어요. "
+                    "신청을 받으려면 신청 마감을 오늘 이후로 바꿔 주세요."]
+        if s and today >= s and not a1:
+            return [f"교육 시작일({fmt(s)})이 오늘이거나 지나서 '마감'으로 보이고 신청을 받을 수 없어요. "
+                    "신청을 받으려면 시작일을 오늘 이후로 바꾸거나, 신청 마감을 따로 넣어 주세요."]
+        cap = data.get("capacity")
+        if cap is not None and self.instance.pk and self.instance.active_count() >= cap:
+            return [f"정원({cap}명)이 이미 찼어요. '정원 마감'으로 보이고 신청을 받을 수 없어요."]
+        return []
+
+
 @admin.register(Session)
 class SessionAdmin(admin.ModelAdmin):
+    form = SessionForm
     list_display = ("course", "title", "period", "venue", "teachers", "fill", "state", "on_site")
     list_display_links = ("course", "title")
     list_filter = (PhaseFilter, "course", "is_published", "venue", "instructors")
@@ -96,7 +154,7 @@ class SessionAdmin(admin.ModelAdmin):
     ordering = ("-starts_on",)
     inlines = [ApplicationInline]
     fieldsets = (
-        (None, {"fields": ("course", "title", "is_published")}),
+        (None, {"fields": ("course", "title", "is_published", "confirm_save")}),
         ("일정과 장소", {"fields": ("starts_on", "ends_on", "schedule_note", "venue")}),
         ("강사", {"fields": ("instructors",),
                 "description": "목록에는 역할이 강사나 관리자인 회원만 나와요. 회원 목록에서 역할을 바꿀 수 있어요."}),
