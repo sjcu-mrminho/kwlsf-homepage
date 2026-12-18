@@ -86,7 +86,7 @@ class ApplicationInline(admin.TabularInline):
 
 @admin.register(Session)
 class SessionAdmin(admin.ModelAdmin):
-    list_display = ("course", "title", "period", "venue", "teachers", "fill", "state", "is_published")
+    list_display = ("course", "title", "period", "venue", "teachers", "fill", "state", "on_site")
     list_display_links = ("course", "title")
     list_filter = (PhaseFilter, "course", "is_published", "venue", "instructors")
     search_fields = ("title", "course__name", "instructors__profile__name")
@@ -137,6 +137,29 @@ class SessionAdmin(admin.ModelAdmin):
     def state(self, obj):
         code, label = obj.status()
         return badge(code, label)
+
+    @admin.display(description="홈페이지", ordering="is_published")
+    def on_site(self, obj):
+        why = obj.hidden_reasons()
+        if not why:
+            return badge("open", "보여요")
+        return format_html('{}<br><small class="quiet">{}</small>', badge("closed", "안 보여요"), ", ".join(why))
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "course":
+            # 숨긴 과정은 새로 고르지 않게 (이미 그 과정에 걸린 일정은 그대로 열려요)
+            oid = request.resolver_match.kwargs.get("object_id") if request.resolver_match else None
+            q = Q(is_active=True) | (Q(sessions__pk=oid) if oid else Q(pk__in=[]))
+            kwargs["queryset"] = Course.objects.filter(q).distinct()
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        why = obj.hidden_reasons()
+        if why:
+            messages.warning(request, f"'{obj}' 일정은 홈페이지에 보이지 않아요: {', '.join(why)}.")
+        elif obj.status()[0] != "open":
+            messages.info(request, f"'{obj}' 일정은 교육일정에 보이지만, 지금은 '{obj.status()[1]}'이라 수강신청에서는 고를 수 없어요.")
 
 
 # ---------- 수강신청 ----------

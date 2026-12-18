@@ -165,3 +165,20 @@ class RoleTest(TestCase):
         self.client.force_login(self.t)
         r = self.client.post(f"/api/posts/{p.id}/answers", json.dumps({"body": "답"}), content_type="application/json")
         self.assertEqual(r.status_code, 201)
+
+
+class VisibilityTest(TestCase):
+    def test_hidden_reasons_and_admin_column(self):
+        c = Course.objects.get(code="lifeguard2")
+        s = Session.objects.create(course=c, title="숨긴 반", is_published=False,
+                                   ends_on=timezone.localdate() - timedelta(days=1))
+        self.assertEqual(len(s.hidden_reasons()), 2)
+        self.assertNotIn(s.id, [x["id"] for x in self.client.get("/api/sessions").json()["sessions"]])
+        s.is_published, s.ends_on = True, None
+        s.save()
+        self.assertEqual(s.hidden_reasons(), [])
+        self.assertIn(s.id, [x["id"] for x in self.client.get("/api/sessions").json()["sessions"]])
+        boss = User.objects.create_superuser("boss", "b@example.com", "x" * 12)
+        self.client.force_login(boss)
+        self.assertContains(self.client.get("/admin/edu/session/"), "보여요")
+        self.assertEqual(self.client.get(f"/admin/edu/session/{s.id}/change/").status_code, 200)

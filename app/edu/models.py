@@ -86,6 +86,17 @@ class Session(models.Model):
             return None
         return max(0, self.capacity - self.active_count())
 
+    def hidden_reasons(self):
+        """홈페이지 교육일정에 안 보이는 이유 목록. 비어 있으면 보여요."""
+        out = []
+        if not self.is_published:
+            out.append("공개가 꺼져 있어요")
+        if self.course_id and not self.course.is_active:
+            out.append("과정의 '보이기'가 꺼져 있어요")
+        if self.ends_on and self.ends_on < timezone.localdate():
+            out.append("교육 종료일이 지났어요")
+        return out
+
     def status(self):
         """(코드, 화면 글자)"""
         now = timezone.now()
